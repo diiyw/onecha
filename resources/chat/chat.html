@@ -1,0 +1,774 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Onecha</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 100%; height: 100%; background: #0b0d12; color: #e9ecf3; font-family: system-ui; font-size: 15px; }
+[hidden] { display: none; }
+button, input, select, textarea { font-family: system-ui; font-size: 14px; color: inherit; }
+button { cursor: pointer; padding: 0; }
+.icon { display: block; width: 20px; height: 20px; pointer-events: none; }
+
+#app { display: flex; flex-direction: column; width: 100%; height: 100%; }
+#toolbar { display: flex; flex: none; justify-content: flex-end; align-items: center; height: 52px; padding: 0 12px; }
+#theme-toggle { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent; }
+#theme-toggle:hover .icon { opacity: .75; }
+#theme-toggle:focus-visible { outline: 2px solid #749aff; outline-offset: -2px; }
+
+/* ---- messages ---- */
+#messages { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 22px 16px 12px; scrollbar-width: thin; scrollbar-color: #343d50 transparent; }
+#empty { margin-top: 98px; text-align: center; color: #6f778b; font-size: 14px; line-height: 22px; }
+#empty-logo { display: block; width: 56px; height: 56px; margin: 0 auto 14px; }
+#empty .hint { margin-top: 6px; font-size: 12px; color: #555d70; }
+
+.message { display: flex; flex-direction: column; gap: 7px; margin-bottom: 16px; }
+.message.user { align-items: flex-end; }
+.message.assistant { align-items: flex-start; }
+.message.system { align-items: center; }
+.message-text { max-width: 100%; min-width: 0; overflow-wrap: break-word; line-height: 23px; }
+.message.user .message-text { max-width: 83%; padding: 10px 13px; border: 1px solid #3a518b; border-radius: 15px 15px 5px 15px; background-color: #293d70; color: #f2f5ff; }
+.message.system .message-text { color: #a4aec3; font-size: 12px; line-height: 18px; white-space: pre-wrap; }
+
+.reasoning { display: flex; flex-direction: column; align-items: flex-start; max-width: 100%; }
+.reasoning-toggle { display: flex; align-items: center; gap: 7px; height: 34px; border: 0; background: transparent; color: #b4bfd5; font-size: 12px; }
+.reasoning-toggle:hover, .reasoning-toggle:focus-visible, .reasoning-toggle[aria-expanded="true"] { color: #e2ebff; }
+.reasoning-toggle:focus-visible { outline: 2px solid #9bb7ff; outline-offset: 2px; }
+.reasoning-toggle .icon { width: 14px; height: 14px; flex: none; }
+.reasoning-toggle .chevron { width: 12px; height: 12px; }
+.reasoning-toggle[aria-expanded="true"] .chevron { transform: rotate(90deg); }
+.reasoning-toggle .spinner { animation: thinking-spin 1s linear infinite; }
+@keyframes thinking-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .reasoning-toggle .spinner { animation: none; } }
+.reasoning-content { max-width: 100%; padding-bottom: 6px; color: #aab6cb; font-size: 13px; line-height: 20px; overflow-wrap: break-word; }
+
+.markdown p, .markdown ul, .markdown ol, .markdown pre, .markdown blockquote, .markdown hr, .markdown .table-scroll { margin: 0 0 10px; }
+.markdown h1, .markdown h2, .markdown h3, .markdown h4, .markdown h5, .markdown h6 { margin: 12px 0 6px; font-size: 1.06em; line-height: 1.35; }
+.markdown h1 { font-size: 1.35em; }
+.markdown h2 { font-size: 1.2em; }
+.markdown-body > :first-child { margin-top: 0; }
+.markdown-body > :last-child, .markdown li > :last-child, .markdown blockquote > :last-child { margin-bottom: 0; }
+.markdown ul, .markdown ol { padding-left: 22px; }
+.markdown li { margin: 2px 0; }
+.markdown li > ul, .markdown li > ol { margin-bottom: 0; }
+.markdown .task-marker { color: #9bb7ff; }
+.markdown blockquote { border-left: 2px solid #526995; padding: 2px 0 2px 10px; color: #b3c0d9; }
+.markdown a { color: #aec8ff; text-decoration: underline; }
+.markdown hr { height: 1px; border: 0; background-color: #34415a; }
+.markdown code { padding: 1px 4px; border-radius: 4px; background-color: #0d1320; color: #bdd2ff; font-family: system-ui; font-size: .9em; }
+.markdown pre, .markdown .table-scroll { max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: #475775 transparent; border: 1px solid #303d52; border-radius: 8px; }
+.markdown pre { padding: 9px 10px; background-color: #0d1320; white-space: pre; line-height: 20px; }
+.markdown pre code { padding: 0; background-color: transparent; }
+.markdown table { width: 100%; table-layout: fixed; border-spacing: 0; font-size: .9em; line-height: 19px; }
+.markdown th, .markdown td { padding: 6px 9px; border-bottom: 1px solid #303d52; border-right: 1px solid #303d52; text-align: left; vertical-align: top; }
+.markdown th { background-color: #202c42; color: #e8f0ff; }
+.markdown tbody tr:nth-child(even) { background-color: #1b2333; }
+.markdown tbody tr:last-child td { border-bottom: 0; }
+.markdown tr > :last-child { border-right: 0; }
+
+.attached { display: flex; flex-wrap: wrap; gap: 6px; }
+.attached img { width: 96px; height: 96px; border-radius: 12px; object-fit: cover; background: #171b24; border: 1px solid #222734; }
+.attached .file { padding: 6px 10px; border-radius: 10px; background-color: #171b24; border: 1px solid #222734; color: #b9c0d4; font-size: 12px; }
+
+/* ---- composer ---- */
+#composer { padding: 10px 12px 14px; background-color: #0b0d12; }
+#composer-box { padding: 10px; border: 1px solid #232836; border-radius: 22px; background-color: #141821; box-shadow: 0 6px 20px rgba(0, 0, 0, .32); }
+#attachments { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+#attachments:empty { display: none; }
+.chip { display: flex; align-items: center; gap: 7px; max-width: 100%; padding: 5px 8px; border-radius: 11px; background-color: #1a1e28; border: 1px solid #272c3a; font-size: 12px; }
+.chip img { width: 28px; height: 28px; border-radius: 7px; object-fit: cover; }
+.chip .name { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #c5cbdb; }
+.chip .remove { width: 20px; height: 20px; border: 0; border-radius: 10px; background-color: #2a3040; color: #aab2c6; line-height: 20px; }
+.chip .remove:hover { background-color: #c94848; color: #ffffff; }
+#prompt {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  padding: 9px 4px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  resize: none;
+  line-height: 22px;
+  overflow-x: hidden;
+  scrollbar-width: 7px;
+  scrollbar-color: #56657b transparent;
+  scrollbar-thumb-hover-color: #8595ad;
+}
+#composer-tools { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+/* A flex button keeps its <img> at the authored box; without it the engine
+   stretches the sprite to the button's line box and distorts every glyph. */
+.tool { display: flex; align-items: center; justify-content: center; flex: none; width: 36px; height: 36px; border: 1px solid transparent; border-radius: 12px; background-color: transparent; }
+.tool:hover { background-color: #1f2431; border-color: #2b3140; }
+.spacer { flex: 1; }
+#send, #stop { display: flex; align-items: center; justify-content: center; flex: none; width: 40px; height: 40px; border: 0; border-radius: 14px; }
+#send, .primary { background-color: #346fe4; background-image: linear-gradient(135deg, #346fe4, #245bd0); }
+#send { box-shadow: 0 4px 12px rgba(52, 111, 228, .35); }
+#send:hover { background-image: linear-gradient(135deg, #3672e1, #2b64d8); }
+#stop { background-color: #d9534f; background-image: linear-gradient(135deg, #e0605c, #c94848); box-shadow: 0 4px 12px rgba(201, 72, 72, .35); }
+.picker-tool { width: auto; min-width: 36px; gap: 6px; padding: 0 8px; color: #c5cbdb; font-size: 13px; }
+.picker-tool .icon { width: 16px; height: 16px; flex: none; }
+.picker-tool[aria-expanded="true"] { background-color: #232b3c; border-color: #303b51; }
+#model-trigger { flex: 0 1 auto; max-width: 196px; }
+.picker-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-tool .picker-label { line-height: 18px; }
+#model-label, #effort-label, #model-list .picker-label {
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+  overflow-x: clip;
+  overflow-y: visible;
+}
+#effort-label { flex: none; color: #929bb1; }
+button:disabled { opacity: .45; }
+
+/* ---- attachment menu ---- */
+/* The scrim is a child of #app so it covers the whole window; the sheet is a
+   child of the anchor so it follows the attachment button however tall the composer
+   grows. Neither #app nor the anchor sets a numeric z-index, so both share the
+   root stacking context and the sheet's 21 beats the scrim's 20. */
+.composer-scrim { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: 0; background-color: rgba(4, 6, 10, .45); z-index: 20; }
+#attach-anchor { position: relative; flex: none; width: 36px; }
+.composer-menu { position: absolute; bottom: 42px; width: 176px; padding: 6px; border: 1px solid #272c3a; border-radius: 16px; background-color: #161a23; box-shadow: 0 10px 28px rgba(0, 0, 0, .45); z-index: 21; }
+#attach-sheet { left: 0; }
+.menu-item { display: flex; align-items: center; gap: 11px; width: 100%; height: 44px; padding: 0 12px; border: 0; border-radius: 11px; background-color: transparent; color: #e9ecf3; font-size: 15px; text-align: left; }
+.menu-item:hover { background-color: #212736; }
+.menu-item .icon { flex: none; }
+
+/* ---- model picker ---- */
+#model-picker { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 22; }
+#model-scrim { z-index: 0; background-color: rgba(4, 6, 10, .65); }
+#model-dialog { position: relative; z-index: 1; display: flex; flex-direction: column; width: 100%; max-width: 390px; max-height: 100%; padding: 14px; border: 1px solid #2b3140; border-radius: 20px; background-color: #161a23; box-shadow: 0 14px 36px rgba(0, 0, 0, .48); }
+#model-head { display: flex; flex: none; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+#model-title { margin: 0; font-size: 18px; }
+#model-close { color: #c5cbdb; font-size: 21px; }
+#model-search-box { display: flex; flex: none; align-items: center; gap: 9px; height: 40px; margin-bottom: 8px; padding: 0 11px; border: 1px solid #303749; border-radius: 11px; background-color: #11151d; }
+#model-search-box .icon { width: 16px; height: 16px; flex: none; }
+#model-search { flex: 1; width: 100%; min-width: 0; height: 100%; padding: 0; border: 0; background-color: transparent; }
+#model-results, #model-efforts { min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: #343d51 transparent; }
+#model-results { height: 252px; }
+#model-empty { padding: 16px 10px; color: #aab2c6; font-size: 13px; }
+#effort-model { flex: none; margin: 0 0 8px; padding: 0 2px; color: #aab2c6; font-size: 13px; }
+.picker-option { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 42px; padding: 0 10px; border: 0; border-radius: 9px; background-color: transparent; text-align: left; }
+.picker-option:hover, .picker-option:focus { background-color: #212736; }
+.picker-option.selected { color: #b8cbff; background-color: #232b3c; }
+.picker-option .picker-label { line-height: 20px; }
+.picker-option .icon { width: 16px; height: 16px; flex: none; }
+
+/* ---- bottom drawer ---- */
+#panel { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 23; }
+#settings-scrim { border: 0; border-radius: 0; position: absolute; left: 0; top: 0; width: 100%; height: 100%; background-color: rgba(4, 6, 10, .6); }
+/* The sheet is a fixed frame with its page scrollers inside it.
+   The grab bar deliberately sits OUTSIDE that scroller: the engine cancels a
+   touch drag as soon as a contact moves inside a scroll viewport, so a bar
+   living inside the scroller could never close the sheet. */
+#drawer { position: absolute; left: 0; bottom: 0; width: 100%; height: 82%; padding: 6px 0 0; display: flex; flex-direction: column; background-color: #12151c; border-top: 1px solid #232836; border-radius: 22px 22px 0 0; }
+/* Scrolls but shows no bar: overflow-y keeps the content reachable while
+   scrollbar-width: none drops both the gutter and the painted thumb. Touch
+   panning and the wheel both still work. */
+#drawer-scroll, #history-scroll, #providers-page, #plugins-page, .settings-form-scroll { flex: 1 1 auto; min-height: 0; padding: 0 14px 14px; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+/* A <button> is required here: the engine only reports an element id for
+   button/input/select/textarea, so a div could never start a drag. */
+#drawer-grab { display: flex; align-items: center; justify-content: center; width: 100%; height: 26px; flex: none; border: 0; background-color: transparent; }
+#drawer-bar { display: block; width: 64px; height: 5px; border-radius: 3px; background-color: #3b4257; }
+#drawer-head, #history-head, .drawer-heading { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+#drawer h2 { margin: 0; font-size: 22px; line-height: 28px; letter-spacing: .3px; }
+.drawer-icon-button { display: flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; border: 0; background-color: transparent; }
+.drawer-icon-button .icon { width: 24px; height: 24px; }
+#history-page { position: relative; display: flex; flex: 1; min-height: 0; flex-direction: column; }
+#history-head { flex: none; justify-content: space-between; margin-bottom: 2px; padding: 0 10px 0 14px; }
+#history-head h2 { font-size: 18px; letter-spacing: 0; }
+#new-chat { border-radius: 11px; }
+#new-chat:hover { background-color: #222836; }
+#new-chat .icon { width: 20px; height: 20px; }
+#history-search-box { display: flex; flex: none; align-items: center; gap: 8px; height: 36px; margin: 0 10px 3px; padding: 0 12px; border: 1px solid #303749; border-radius: 10px; background-color: #11151d; }
+#history-search-box .icon { width: 16px; height: 16px; flex: none; }
+#history-search { flex: 1; width: 100%; min-width: 0; height: 100%; padding: 0; border: 0; background-color: transparent; font-size: 14px; }
+#history-search::placeholder { color: #929bb1; }
+#history-search:focus-visible { outline: 2px solid #749aff; outline-offset: -2px; }
+#history-scroll { padding: 0 10px 12px; }
+.history-group { margin-top: 12px; }
+.history-group-heading { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; padding: 0 3px; color: #c5cbdb; font-size: 14px; font-weight: 600; line-height: 21px; }
+.history-group-heading .icon { width: 16px; height: 16px; flex: none; }
+.history-group-list { border-radius: 12px; overflow: hidden; background-color: #1a1e28; }
+.history-item { position: relative; width: 100%; height: 53px; overflow: hidden; border-bottom: 1px solid #2b3140; }
+.history-item:last-child { border-bottom-color: transparent; }
+.history-item.current { border-bottom-color: transparent; border-radius: 8px; }
+.history-open { position: relative; z-index: 1; display: flex; align-items: center; gap: 11px; width: 100%; height: 52px; padding: 0 0 0 12px; border: 0; border-radius: 0; background-color: #1a1e28; text-align: left; }
+.history-item.current .history-open { background-color: #232e46; }
+.history-open:hover { background-color: #222836; }
+.history-item.current .history-open:hover { background-color: #293652; }
+.history-copy { display: flex; flex: 1; flex-direction: column; justify-content: center; min-width: 0; }
+.history-title, .history-preview { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-title { color: #e9ecf3; font-size: 14px; font-weight: 700; line-height: 19px; }
+.history-preview { color: #a6afc4; font-size: 12px; line-height: 17px; }
+.history-time { flex: none; align-self: flex-start; min-width: 65px; padding: 8px 11px 0 0; color: #a6afc4; font-size: 11px; line-height: 14px; text-align: right; white-space: nowrap; }
+.history-delete { position: absolute; top: 0; right: 0; width: 76px; height: 52px; border: 0; border-radius: 0; background-color: #a5323c; color: #ffffff; }
+.history-delete:hover, .history-delete:focus-visible { background-color: #be3c47; }
+.history-open:focus-visible, .history-delete:focus-visible { outline: 2px solid #749aff; outline-offset: -2px; }
+#history-empty, #history-status { padding: 20px 6px; text-align: center; color: #929bb1; font-size: 13px; }
+#history-status { color: #ffacae; }
+#history-footer { flex: none; padding: 6px 10px 10px; border-top: 1px solid #232836; }
+#open-settings { width: 100%; height: 40px; }
+.field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
+.field span { font-size: 12px; color: #79819a; }
+.field input { height: 38px; padding: 0 11px; border: 1px solid #272c3a; border-radius: 10px; background-color: #1a1e28; }
+.field input:focus { border-color: #5b8cff; box-shadow: 0 0 0 3px rgba(91, 140, 255, .16); }
+.row { display: flex; gap: 8px; align-items: center; }
+.row input { flex: 1; height: 38px; padding: 0 11px; border: 1px solid #272c3a; border-radius: 10px; background-color: #1a1e28; }
+.primary { height: 38px; padding: 0 16px; border: 0; border-radius: 10px; color: #ffffff; font-weight: 700; }
+.ghost { height: 38px; padding: 0 16px; border: 1px solid #272c3a; border-radius: 10px; background-color: #1a1e28; color: #c5cbdb; }
+.ghost:hover { background-color: #222735; border-color: #343a4c; }
+#providers-status, #settings-status, #plugin-status { min-height: 18px; margin-top: 6px; padding: 0 2px; color: #929bb1; font-size: 12px; overflow-wrap: anywhere; }
+.settings-list { border: 1px solid #2b3140; border-radius: 18px; background-color: #1a1e28; }
+.settings-link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 68px;
+  padding: 10px 14px;
+  border: 0;
+  background-color: transparent;
+  text-align: left;
+}
+.settings-link:first-child { border-radius: 17px 17px 0 0; }
+.settings-link:last-child { border-radius: 0 0 17px 17px; }
+.settings-divider { position: absolute; top: 0; left: 62px; right: 14px; height: 1px; background-color: #2b3140; pointer-events: none; }
+.settings-link:hover, .settings-link:focus-visible { background-color: #222836; }
+.settings-link:focus-visible { outline: 2px solid #749aff; outline-offset: -3px; }
+.settings-link:active { background-color: #293246; }
+.settings-icon { display: flex; align-items: center; justify-content: center; flex: none; width: 36px; height: 36px; border-radius: 10px; }
+.settings-icon-provider { background-color: #293a59; }
+.settings-icon-plugin { background-color: #382e4e; }
+.settings-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 2px; }
+.settings-name { color: #e9ecf3; font-size: 16px; font-weight: 600; line-height: 22px; }
+.settings-detail { color: #a6afc4; font-size: 12px; line-height: 17px; }
+.settings-chevron { flex: none; width: 16px; height: 16px; }
+.settings-form { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+.settings-form > .drawer-heading { min-height: 44px; padding: 0 14px; gap: 10px; flex: none; }
+.settings-form-section { margin-bottom: 16px; }
+.settings-form-section:last-child { margin-bottom: 0; }
+.settings-form-section h3 { margin: 0 0 8px; padding: 0 2px; color: #b9c2d5; font-size: 13px; font-weight: 600; line-height: 19px; }
+.protocol-options {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-radius: 26px;
+  scrollbar-width: none;
+}
+.protocol-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 0 0px;
+  min-width: 76px;
+  min-height: 44px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 22px;
+  background-color: transparent;
+  color: #c5cbdb;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.protocol-tab:hover { background-color: #222836; }
+.protocol-tab[aria-pressed="true"] {
+  background-color: #293a59;
+  border-color: #435780;
+  color: #d8e4ff;
+}
+.protocol-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 0 0 auto;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 10px 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background-color: #1a1e28;
+  color: #c5cbdb;
+  font-size: 13px;
+  text-align: left;
+  line-height: 18px;
+}
+.protocol-options, .settings-fields, .provider-model-panel { border: 1px solid #2b3140; background-color: #1a1e28; }
+.settings-fields, .provider-model-panel { padding: 12px; border-radius: 18px; }
+.settings-fields .field { margin-bottom: 12px; }
+.settings-fields .field:last-child { margin-bottom: 0; }
+#provider-form .settings-fields .field:last-of-type { margin-bottom: 0; }
+.settings-fields .field span { color: #d3d9e7; line-height: 18px; }
+.settings-fields .field input { width: 100%; min-width: 0; height: 48px; padding: 0 12px; border-color: #353d50; border-radius: 11px; background-color: #12151c; font-size: 15px; }
+.settings-fields .field input:focus { border-color: #749aff; }
+#base-url:placeholder-shown { font-size: 13px; }
+#provider-response { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; margin-top: 8px; border: 0; border-radius: 8px; background-color: transparent; text-align: left; }
+#provider-response[hidden] { display: none; }
+#provider-response > span { pointer-events: none; }
+.provider-model-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#provider-model-hint, #provider-model-count { color: #a6afc4; font-size: 13px; line-height: 19px; }
+#provider-model-count { color: #b8cbff; }
+#fetch-models { flex: none; height: 48px; border-color: #435780; border-radius: 11px; background-color: #232e46; color: #d8e4ff; font-weight: 600; }
+#fetch-models:hover { background-color: #2a3a58; }
+#provider-models { margin-top: 10px; }
+.provider-model { padding: 8px 0; border-top: 1px solid #2b3140; color: #e0e5f1; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.settings-form-footer { flex: none; padding: 10px 14px 14px; border-top: 1px solid #232836; }
+.settings-form-status { max-height: 66px; margin-bottom: 8px; padding: 7px 10px; border-radius: 9px; background-color: #222836; color: #e0e5f1; font-size: 13px; line-height: 18px; overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; }
+.settings-form-actions { display: flex; gap: 10px; }
+.settings-form-actions button { height: 48px; border-radius: 12px; font-size: 15px; }
+#cancel-provider { flex: 1; }
+#save-provider { flex: 2; }
+.settings-form button:focus-visible, #open-plugin-form:focus-visible { outline: 2px solid #9bb7ff; outline-offset: -3px; }
+.settings-form button:active { opacity: .8; }
+#providers-empty, #plugins-empty { padding: 24px 0; text-align: center; color: #929bb1; }
+#providers-page .drawer-heading h2 { flex: 1; }
+#providers-list .entry { position: relative; display: block; padding: 0; overflow: hidden; }
+.provider-row { position: relative; display: flex; align-items: stretch; border-radius: 10px; background-color: #1a1e28; }
+#providers-list button { height: auto; border: 0; background-color: transparent; }
+#providers-list .provider-delete { position: absolute; top: 0; right: 0; width: 76px; height: 58px; border-radius: 0; background-color: #a5323c; color: #ffffff; font-size: 14px; }
+#providers-list .provider-delete:hover, #providers-list .provider-delete:focus-visible { background-color: #be3c47; }
+#providers-list .provider-edit { flex: 1; min-width: 0; height: 58px; min-height: 58px; padding: 9px 0 9px 11px; border-radius: 10px 0 0 10px; text-align: left; }
+#providers-list .provider-row-open, #providers-list .provider-row-open .provider-edit, #providers-list .provider-row-open .provider-switch { border-radius: 0; }
+#providers-list .provider-edit:hover, #providers-list .provider-edit:focus-visible { background-color: #222735; }
+#providers-list .provider-edit span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#providers-list .provider-switch { display: flex; flex: none; align-items: center; justify-content: center; width: 64px; padding: 0; border-radius: 0 10px 10px 0; }
+#providers-list button:focus-visible { outline: 2px solid #749aff; outline-offset: -3px; }
+.switch-track { display: flex; align-items: center; width: 42px; height: 24px; padding: 2px; border: 1px solid #70798b; border-radius: 12px; background-color: #333a49; pointer-events: none; }
+.switch-thumb { display: block; flex: none; width: 18px; height: 18px; border-radius: 9px; background-color: #e9ecf3; }
+.provider-switch[aria-checked="true"] .switch-track { justify-content: flex-end; border-color: #5b8cff; background-color: #5b8cff; }
+#pick-model-custom { flex: none; width: 100%; margin-top: 8px; }
+.entry { display: flex; align-items: center; gap: 8px; padding: 9px 11px; margin-top: 8px; border: 1px solid #20242f; border-radius: 11px; background-color: #1a1e28; }
+.entry .info { flex: 1; overflow: hidden; }
+.entry .name { font-size: 13px; color: #e9ecf3; }
+.entry .detail { margin-top: 2px; font-size: 11px; color: #6f778b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entry button { height: 28px; padding: 0 11px; border: 1px solid #272c3a; border-radius: 8px; background-color: #141821; color: #c5cbdb; font-size: 12px; }
+.entry button:hover { background-color: #222735; border-color: #343a4c; }
+.entry button.delete { color: #e0807d; }
+.entry button.delete:hover { background-color: #c94848; border-color: #c94848; color: #ffffff; }
+#plugins-page .drawer-heading h2 { flex: 1; }
+#open-plugin-form { border: 1px solid #353d50; border-radius: 12px; background-color: #1a1e28; }
+#open-plugin-form:hover { border-color: #435780; background-color: #232e46; }
+#plugin-list .entry { align-items: center; }
+#plugin-list .info { min-width: 0; }
+#plugin-list .name { font-size: 14px; overflow-wrap: anywhere; }
+#plugin-list .detail { color: #a6afc4; }
+#plugin-list .plugin-error { color: #f3a4a0; font-size: 12px; overflow-wrap: anywhere; }
+#plugin-list button { height: 44px; min-width: 44px; flex: none; padding: 0 8px; }
+#plugin-types { align-items: stretch; }
+#plugin-types .protocol-option { min-height: 56px; gap: 8px; font-size: 14px; font-weight: 600; }
+.plugin-type-name { flex: 1; }
+.plugin-type-icon { flex: none; }
+.plugin-field-hint { margin: 0; color: #a6afc4; font-size: 12px; line-height: 18px; }
+#plugin-form .field input:placeholder-shown { font-size: 13px; }
+#save-plugin { width: 100%; }
+#plugin-form button:disabled { opacity: .6; }
+
+/* ---- light theme ---- */
+#app[data-theme="light"] { background-color: #f5f7fb; color: #182234; }
+#app[data-theme="light"] #composer { background-color: #f5f7fb; }
+#app[data-theme="light"] #messages, #app[data-theme="light"] #model-results,
+#app[data-theme="light"] #model-efforts { scrollbar-color: #9aa9bd transparent; }
+#app[data-theme="light"] #prompt { scrollbar-color: #9aa9bd transparent; scrollbar-thumb-hover-color: #677b97; }
+#app[data-theme="light"] #prompt::placeholder, #app[data-theme="light"] input::placeholder { color: #63748b; }
+#app[data-theme="light"] #empty, #app[data-theme="light"] #empty .hint,
+#app[data-theme="light"] #effort-label, #app[data-theme="light"] #model-empty, #app[data-theme="light"] #effort-model,
+#app[data-theme="light"] #history-empty, #app[data-theme="light"] #providers-empty, #app[data-theme="light"] #plugins-empty,
+#app[data-theme="light"] #providers-status, #app[data-theme="light"] #settings-status, #app[data-theme="light"] #plugin-status,
+#app[data-theme="light"] .history-preview, #app[data-theme="light"] .history-time, #app[data-theme="light"] .settings-detail,
+#app[data-theme="light"] .field span, #app[data-theme="light"] #provider-model-hint,
+#app[data-theme="light"] .entry .detail, #app[data-theme="light"] .plugin-field-hint { color: #4b5c73; }
+#app[data-theme="light"] #history-status, #app[data-theme="light"] #plugin-list .plugin-error { color: #a5323c; }
+
+#app[data-theme="light"] #composer-box, #app[data-theme="light"] .composer-menu,
+#app[data-theme="light"] #model-dialog, #app[data-theme="light"] #drawer { background-color: #ffffff; border-color: #d8e0eb; }
+#app[data-theme="light"] #composer-box { box-shadow: 0 6px 20px rgba(23, 44, 75, .10); }
+#app[data-theme="light"] .composer-menu, #app[data-theme="light"] #model-dialog { box-shadow: 0 10px 28px rgba(23, 44, 75, .18); }
+#app[data-theme="light"] .composer-scrim, #app[data-theme="light"] #model-scrim,
+#app[data-theme="light"] #settings-scrim { background-color: rgba(22, 36, 58, .38); }
+#app[data-theme="light"] #drawer-bar { background-color: #9aa9bd; }
+
+#app[data-theme="light"] .message.user .message-text { background-color: #e0ebff; border-color: #c4d7fa; color: #173261; }
+#app[data-theme="light"] .message.system .message-text { color: #4b5c73; }
+#app[data-theme="light"] .attached img,
+#app[data-theme="light"] .attached .file { background-color: #eef2f8; border-color: #d8e0eb; color: #4b5c73; }
+#app[data-theme="light"] .reasoning-toggle, #app[data-theme="light"] .reasoning-content,
+#app[data-theme="light"] .markdown blockquote { color: #4b5c73; }
+#app[data-theme="light"] .reasoning-toggle:hover, #app[data-theme="light"] .reasoning-toggle:focus-visible,
+#app[data-theme="light"] .reasoning-toggle[aria-expanded="true"], #app[data-theme="light"] .markdown a,
+#app[data-theme="light"] .markdown .task-marker { color: #1c55bb; }
+#app[data-theme="light"] .markdown blockquote { border-color: #8fa5c4; }
+#app[data-theme="light"] .markdown hr { background-color: #bdccdf; }
+#app[data-theme="light"] .markdown code, #app[data-theme="light"] .markdown pre { background-color: #f1f5fb; color: #24497f; }
+#app[data-theme="light"] .markdown pre code { background-color: transparent; }
+#app[data-theme="light"] .markdown pre, #app[data-theme="light"] .markdown .table-scroll { border-color: #cbd7e7; scrollbar-color: #9aa9bd transparent; }
+#app[data-theme="light"] .markdown th, #app[data-theme="light"] .markdown td { border-color: #cbd7e7; }
+#app[data-theme="light"] .markdown th { background-color: #e5edf9; color: #203957; }
+#app[data-theme="light"] .markdown tbody tr:nth-child(even) { background-color: #f4f7fb; }
+
+#app[data-theme="light"] .icon { filter: brightness(.30); }
+#app[data-theme="light"] #theme-icon, #app[data-theme="light"] #send .icon,
+#app[data-theme="light"] #stop .icon { filter: none; }
+#app[data-theme="light"] .menu-item, #app[data-theme="light"] #model-close,
+#app[data-theme="light"] .picker-tool, #app[data-theme="light"] .chip .name,
+#app[data-theme="light"] .history-title, #app[data-theme="light"] .settings-name,
+#app[data-theme="light"] .settings-form-section h3, #app[data-theme="light"] .settings-fields .field span,
+#app[data-theme="light"] .provider-model, #app[data-theme="light"] .settings-form-status,
+#app[data-theme="light"] .entry .name { color: #24344c; }
+#app[data-theme="light"] .chip, #app[data-theme="light"] .history-group-list, #app[data-theme="light"] .history-open,
+#app[data-theme="light"] .settings-list, #app[data-theme="light"] .settings-fields, #app[data-theme="light"] .provider-model-panel,
+#app[data-theme="light"] .protocol-options,
+#app[data-theme="light"] .provider-row, #app[data-theme="light"] .entry, #app[data-theme="light"] #open-plugin-form,
+#app[data-theme="light"] #plugin-list .entry button, #app[data-theme="light"] .ghost,
+#app[data-theme="light"] #plugin-types .protocol-option { background-color: #f2f5fa; border-color: #d8e0eb; color: #334660; }
+#app[data-theme="light"] #model-search-box, #app[data-theme="light"] #history-search-box,
+#app[data-theme="light"] .field input, #app[data-theme="light"] .row input { background-color: #ffffff; border-color: #aebcd0; }
+#app[data-theme="light"] .field input:focus { border-color: #346fe4; }
+#app[data-theme="light"] #model-search, #app[data-theme="light"] #history-search { background-color: transparent; }
+#app[data-theme="light"] .history-item, #app[data-theme="light"] .provider-model,
+#app[data-theme="light"] #history-footer, #app[data-theme="light"] .settings-form-footer { border-color: #d8e0eb; }
+#app[data-theme="light"] .history-item:last-child, #app[data-theme="light"] .history-item.current { border-bottom-color: transparent; }
+#app[data-theme="light"] .settings-divider { background-color: #d8e0eb; }
+#app[data-theme="light"] .history-group-heading { color: #334660; }
+
+#app[data-theme="light"] .tool:hover, #app[data-theme="light"] .menu-item:hover,
+#app[data-theme="light"] .picker-option:hover, #app[data-theme="light"] .picker-option:focus,
+#app[data-theme="light"] #new-chat:hover, #app[data-theme="light"] .history-open:hover,
+#app[data-theme="light"] .ghost:hover, #app[data-theme="light"] #plugin-list .entry button:hover,
+#app[data-theme="light"] .settings-link:hover, #app[data-theme="light"] .settings-link:focus-visible,
+#app[data-theme="light"] .settings-link:active, #app[data-theme="light"] .settings-form-status,
+#app[data-theme="light"] #plugin-types .protocol-option:hover, #app[data-theme="light"] .protocol-tab:hover,
+#app[data-theme="light"] #providers-list .provider-edit:hover,
+#app[data-theme="light"] #providers-list .provider-edit:focus-visible { background-color: #e5ecf6; border-color: #cbd7e7; }
+#app[data-theme="light"] .picker-tool[aria-expanded="true"], #app[data-theme="light"] .picker-option.selected,
+#app[data-theme="light"] #plugin-types .protocol-option[aria-pressed="true"], #app[data-theme="light"] #fetch-models,
+#app[data-theme="light"] #open-plugin-form:hover { background-color: #e0ebff; border-color: #88a9ec; color: #194aab; }
+#app[data-theme="light"] .protocol-tab { color: #334660; }
+#app[data-theme="light"] .protocol-tab[aria-pressed="true"] { background-color: #e0ebff; border-color: #88a9ec; color: #194aab; }
+#app[data-theme="light"] .history-item.current .history-open, #app[data-theme="light"] .settings-icon-provider { background-color: #e0ebff; }
+#app[data-theme="light"] .history-item.current .history-open:hover, #app[data-theme="light"] #fetch-models:hover { background-color: #d4e3fc; }
+#app[data-theme="light"] #provider-model-count { color: #194aab; }
+#app[data-theme="light"] .settings-icon-plugin { background-color: #ece5fa; }
+#app[data-theme="light"] .switch-track { background-color: #75849c; border-color: #75849c; }
+#app[data-theme="light"] .switch-thumb { background-color: #ffffff; }
+#app[data-theme="light"] .provider-switch[aria-checked="true"] .switch-track { background-color: #346fe4; border-color: #346fe4; }
+#app[data-theme="light"] .chip .remove { background-color: #d9e2ef; color: #334660; }
+#app[data-theme="light"] #plugin-list .entry button.delete { color: #a5323c; }
+#app[data-theme="light"] .chip .remove:hover, #app[data-theme="light"] #plugin-list .entry button.delete:hover { background-color: #a5323c; border-color: #a5323c; color: #ffffff; }
+
+/* ---- overlay entrances ---- */
+.composer-scrim, #settings-scrim { animation: scrim-in .2s ease-out; }
+.composer-menu { animation: menu-in .18s cubic-bezier(.22, 1, .36, 1); transform-origin: left bottom; }
+#model-dialog { animation: dialog-in .22s cubic-bezier(.22, 1, .36, 1); }
+#drawer { animation: drawer-in .26s cubic-bezier(.22, 1, .36, 1); }
+#history-page, #drawer-scroll, #providers-page, #plugins-page, .settings-form { animation: drawer-page-in .2s ease-out; }
+
+@keyframes scrim-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes menu-in { from { transform: translateY(10px) scale(.98); opacity: 0; } to { transform: translateY(0) scale(1); opacity: 1; } }
+@keyframes dialog-in { from { transform: translateY(12px) scale(.96); opacity: 0; } to { transform: translateY(0) scale(1); opacity: 1; } }
+@keyframes drawer-in { from { transform: translateY(36px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+@keyframes drawer-page-in { from { opacity: .55; } to { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-scrim, #settings-scrim, .composer-menu, #model-dialog, #drawer,
+  #history-page, #drawer-scroll, #providers-page, #plugins-page, .settings-form {
+    animation: none;
+  }
+}
+</style>
+</head>
+<body>
+<div id="app" data-theme="dark">
+  <div id="toolbar">
+    <button id="theme-toggle" type="button" aria-label="切换到亮色主题" title="切换到亮色主题"><img id="theme-icon" class="icon" src="icon://sun" alt=""></button>
+  </div>
+  <div id="messages">
+    <div id="empty">
+      <img id="empty-logo" src="icon://onecha" alt="Onecha">
+      <div>选择模型，输入消息开始对话。</div>
+      <div class="hint">在模型菜单中选择「配置自定义模型」</div>
+    </div>
+    <div id="transcript"></div>
+  </div>
+
+  <div id="composer">
+    <div id="composer-box">
+      <div id="attachments"></div>
+      <textarea id="prompt" rows="1" placeholder="输入消息…"></textarea>
+      <div id="composer-tools">
+        <button id="open-history" aria-label="聊天历史" class="tool" type="button"><img class="icon" src="icon://menu" alt="聊天历史"></button>
+        <div id="attach-anchor">
+          <button id="attach" class="tool" type="button"><img class="icon" src="icon://paperclip" alt="添加附件"></button>
+          <div id="attach-sheet" class="composer-menu" hidden>
+            <button id="attach-image" class="menu-item" type="button"><img class="icon" src="icon://image" alt=""><span>图片</span></button>
+            <button id="attach-file" class="menu-item" type="button"><img class="icon" src="icon://file" alt=""><span>文件</span></button>
+          </div>
+        </div>
+        <button id="model-trigger" class="tool picker-tool" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="model-picker">
+          <img class="icon" src="icon://model" alt=""><span id="model-label" class="picker-label"></span>
+          <span id="effort-label" class="picker-label" hidden></span>
+        </button>
+        <div class="spacer"></div>
+        <button id="send" type="button" hidden><img class="icon" src="icon://send" alt="发送"></button>
+        <button id="stop" type="button" hidden><img class="icon" src="icon://stop" alt="停止"></button>
+      </div>
+    </div>
+  </div>
+
+  <button id="attach-scrim" class="composer-scrim" aria-label="关闭附件菜单" type="button" hidden></button>
+  <div id="model-picker" hidden>
+    <button id="model-scrim" class="composer-scrim" aria-label="关闭模型选择" type="button"></button>
+    <div id="model-dialog" role="dialog" aria-modal="true" aria-labelledby="model-title">
+      <div id="model-head"><h2 id="model-title">选择模型</h2><button id="model-close" class="tool" aria-label="关闭" type="button">×</button></div>
+      <div id="model-search-box"><img class="icon" src="icon://search" alt=""><input id="model-search" aria-label="搜索模型" placeholder="搜索模型…"></div>
+      <div id="model-results"><div id="model-list"></div><div id="model-empty" hidden>未找到匹配的模型</div></div>
+      <button id="pick-model-custom" class="ghost" type="button">配置自定义模型</button>
+      <p id="effort-model" class="picker-label" hidden></p>
+      <div id="model-efforts" hidden></div>
+    </div>
+  </div>
+
+  <div id="panel" hidden>
+    <button id="settings-scrim" aria-label="关闭面板" type="button"></button>
+    <div id="drawer" role="dialog" aria-modal="true" aria-label="聊天历史">
+      <button id="drawer-grab" aria-label="下拉关闭面板" type="button"><span id="drawer-bar"></span></button>
+      <div id="history-page">
+        <div id="history-head">
+          <h2>聊天历史</h2>
+          <button id="new-chat" class="drawer-icon-button" type="button" aria-label="新建聊天"><img class="icon" src="icon://plus" alt=""></button>
+        </div>
+        <div id="history-search-box">
+          <img class="icon" src="icon://search" alt="">
+          <input id="history-search" type="text" aria-label="搜索历史记录" placeholder="搜索历史记录">
+        </div>
+        <div id="history-scroll">
+          <div id="history-list">
+            <section id="history-today" class="history-group" aria-labelledby="history-today-heading" hidden>
+              <h3 id="history-today-heading" class="history-group-heading"><img class="icon" src="icon://history-clock" alt="">今天</h3>
+              <div id="history-today-list" class="history-group-list"></div>
+            </section>
+            <section id="history-yesterday" class="history-group" aria-labelledby="history-yesterday-heading" hidden>
+              <h3 id="history-yesterday-heading" class="history-group-heading"><img class="icon" src="icon://history-calendar" alt="">昨天</h3>
+              <div id="history-yesterday-list" class="history-group-list"></div>
+            </section>
+            <section id="history-earlier" class="history-group" aria-labelledby="history-earlier-heading" hidden>
+              <h3 id="history-earlier-heading" class="history-group-heading"><img class="icon" src="icon://history-layers" alt="">更早</h3>
+              <div id="history-earlier-list" class="history-group-list"></div>
+            </section>
+          </div>
+          <div id="history-empty" role="status">暂无聊天记录</div>
+          <div id="history-status" role="status" hidden></div>
+        </div>
+        <div id="history-footer"><button id="open-settings" class="ghost" type="button">设置</button></div>
+      </div>
+      <div id="drawer-scroll" hidden>
+        <div id="drawer-head">
+          <button id="back-history" class="drawer-icon-button" type="button" aria-label="返回聊天历史"><img class="icon" src="icon://arrow-left" alt=""></button>
+          <h2>设置</h2>
+        </div>
+        <div class="settings-list">
+          <button id="open-providers" class="settings-link" type="button" aria-controls="providers-page" aria-labelledby="settings-provider-name" aria-describedby="settings-provider-detail">
+            <span class="settings-icon settings-icon-provider"><img class="icon" src="icon://server" alt=""></span>
+            <span class="settings-copy">
+              <span id="settings-provider-name" class="settings-name">供应商</span>
+              <span id="settings-provider-detail" class="settings-detail">模型与 API 密钥</span>
+            </span>
+            <img class="icon settings-chevron" src="icon://chevron-right" alt="">
+          </button>
+          <button id="open-plugins" class="settings-link" type="button" aria-controls="plugins-page" aria-labelledby="settings-plugin-name" aria-describedby="settings-plugin-detail">
+            <span class="settings-divider" aria-hidden="true"></span>
+            <span class="settings-icon settings-icon-plugin"><img class="icon" src="icon://puzzle" alt=""></span>
+            <span class="settings-copy">
+              <span id="settings-plugin-name" class="settings-name">插件</span>
+              <span id="settings-plugin-detail" class="settings-detail">安装与管理扩展</span>
+            </span>
+            <img class="icon settings-chevron" src="icon://chevron-right" alt="">
+          </button>
+        </div>
+        <div id="settings-status" role="status"></div>
+      </div>
+      <div id="providers-page" hidden>
+        <div class="drawer-heading">
+          <button id="back-settings" class="drawer-icon-button" type="button" aria-label="返回设置"><img class="icon" src="icon://arrow-left" alt=""></button>
+          <h2>供应商</h2>
+          <button id="open-provider-form" class="drawer-icon-button" type="button" aria-label="添加供应商" aria-controls="provider-form"><img class="icon" src="icon://plus" alt=""></button>
+        </div>
+        <div id="providers-list"></div>
+        <div id="providers-empty">暂无供应商</div>
+        <div id="providers-status" role="status"></div>
+      </div>
+      <div id="plugins-page" hidden>
+        <div class="drawer-heading">
+          <button id="back-plugin-settings" class="drawer-icon-button" type="button" aria-label="返回设置"><img class="icon" src="icon://arrow-left" alt=""></button>
+          <h2>插件</h2>
+          <button id="open-plugin-form" class="drawer-icon-button" type="button" aria-label="添加插件" aria-controls="plugin-form"><img class="icon" src="icon://plus" alt=""></button>
+        </div>
+        <div id="plugin-list" role="list" aria-label="已添加的插件"></div>
+        <div id="plugins-empty">暂无插件</div>
+        <div id="plugin-status" role="status" hidden></div>
+      </div>
+      <div id="plugin-form" class="settings-form" hidden>
+        <div class="drawer-heading">
+          <button id="back-plugins" class="drawer-icon-button" type="button" aria-label="返回插件"><img class="icon" src="icon://arrow-left" alt=""></button>
+          <h2>添加插件</h2>
+        </div>
+        <div id="plugin-form-scroll" class="settings-form-scroll">
+          <section class="settings-form-section">
+            <h3 id="plugin-type-label">插件类型</h3>
+            <div id="plugin-types" class="row" role="group" aria-labelledby="plugin-type-label">
+              <button id="plugin-type-mcp" class="protocol-option" type="button" aria-pressed="true">
+                <img class="icon plugin-type-icon" src="icon://cable" alt=""><span class="plugin-type-name">MCP</span><img class="icon protocol-check" src="icon://check" alt="">
+              </button>
+              <button id="plugin-type-package" class="protocol-option" type="button" aria-pressed="false">
+                <img class="icon plugin-type-icon" src="icon://puzzle" alt=""><span class="plugin-type-name">插件包</span><img class="icon protocol-check" src="icon://check" alt="">
+              </button>
+            </div>
+          </section>
+          <section id="plugin-mcp-fields" class="settings-form-section">
+            <h3>连接信息</h3>
+            <div class="settings-fields">
+              <label class="field"><span>插件名称</span><input id="mcp-name" placeholder="例如 天气查询"></label>
+              <label class="field"><span>服务地址</span><input id="mcp-url" inputmode="url" aria-describedby="plugin-mcp-hint" placeholder="https://example.com/mcp"></label>
+              <p id="plugin-mcp-hint" class="plugin-field-hint">使用 Streamable HTTP 地址。</p>
+            </div>
+          </section>
+          <section id="plugin-package-fields" class="settings-form-section" hidden>
+            <div class="settings-fields">
+              <label class="field"><span>插件包地址</span><input id="plugin-url" inputmode="url" aria-describedby="plugin-package-hint" placeholder="https://example.com/plugin.zip"></label>
+              <p id="plugin-package-hint" class="plugin-field-hint">.zip 文件须包含 manifest.json。</p>
+            </div>
+          </section>
+        </div>
+        <div id="plugin-footer" class="settings-form-footer">
+          <div id="plugin-form-status" class="settings-form-status" role="status" hidden></div>
+          <div class="settings-form-actions">
+            <button id="save-plugin" class="primary" type="button">添加并启动</button>
+          </div>
+        </div>
+      </div>
+      <div id="provider-form" class="settings-form" hidden>
+        <div class="drawer-heading">
+          <span class="settings-icon settings-icon-provider"><img class="icon" src="icon://server" alt=""></span>
+          <h2 id="provider-title">配置自定义模型</h2>
+        </div>
+        <div id="provider-form-scroll" class="settings-form-scroll">
+          <section class="settings-form-section">
+            <h3 id="protocol-label">接口协议</h3>
+            <div class="protocol-options" role="group" aria-labelledby="protocol-label">
+              <button id="protocol-openai" class="protocol-tab" type="button" aria-pressed="true">OpenAI</button>
+              <button id="protocol-claude" class="protocol-tab" type="button" aria-pressed="false">Claude</button>
+              <button id="protocol-gemini" class="protocol-tab" type="button" aria-pressed="false">Gemini</button>
+            </div>
+          </section>
+          <section class="settings-form-section">
+            <h3>连接信息</h3>
+            <div class="settings-fields">
+              <label class="field"><span>供应商名称</span><input id="provider-name" aria-label="供应商名称" placeholder="例如 内部模型服务"></label>
+              <label class="field"><span>API URL</span><input id="base-url" aria-label="API URL" placeholder="https://api.openai.com/v1"></label>
+              <label class="field"><span>API Key</span><input id="api-key" type="password" aria-label="API Key"></label>
+              <button id="provider-response" class="provider-switch" type="button" role="switch" aria-checked="false">
+                <span>Response</span><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+              </button>
+            </div>
+          </section>
+          <section class="settings-form-section">
+            <h3>模型列表</h3>
+            <div class="provider-model-panel">
+              <div class="provider-model-head">
+                <span id="provider-model-hint">获取模型后即可保存</span>
+                <span id="provider-model-count" role="status" hidden></span>
+                <button id="fetch-models" class="ghost" type="button">获取模型</button>
+              </div>
+              <div id="provider-models" hidden><div id="provider-model-list"></div></div>
+            </div>
+          </section>
+        </div>
+        <div id="provider-footer" class="settings-form-footer">
+          <div id="provider-status" class="settings-form-status" role="status" hidden></div>
+          <div class="settings-form-actions">
+            <button id="cancel-provider" class="ghost" type="button">取消</button>
+            <button id="save-provider" class="primary" type="button">保存</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<button id="tpl-picker-option" class="picker-option" type="button" hidden>
+  <span id="option-label" class="picker-label"></span><img id="option-check" class="icon" src="icon://check" alt="" hidden>
+</button>
+<div id="tpl-history" class="history-item" hidden>
+  <button id="history-open" class="history-open" type="button" aria-expanded="false" aria-keyshortcuts="Delete">
+    <span class="history-copy">
+      <span id="history-title" class="history-title"></span>
+      <span id="history-preview" class="history-preview"></span>
+    </span>
+    <span id="history-time" class="history-time"></span>
+  </button>
+  <button id="history-delete" class="history-delete" type="button" hidden>删除</button>
+</div>
+<div id="tpl-message" class="message" hidden>
+  <div id="msg-files" class="attached" hidden></div>
+  <div id="msg-reasoning" class="reasoning" hidden>
+    <button id="reasoning-toggle" class="reasoning-toggle" type="button" aria-expanded="false">
+      <img id="reasoning-spinner" class="icon spinner" src="icon://loader-circle" alt="" hidden>
+      <img id="reasoning-check" class="icon" src="icon://check" alt="" hidden>
+      <span id="reasoning-label"></span>
+      <img class="icon chevron" src="icon://chevron-right" alt="">
+    </button>
+    <div id="reasoning-content" class="reasoning-content markdown" hidden></div>
+  </div>
+  <div id="msg-text" class="message-text" hidden></div>
+</div>
+<div id="tpl-markdown" hidden>
+  <div id="md-body" class="markdown-body"></div>
+  <p id="md-p"></p><span id="md-span"></span><br id="md-br">
+  <strong id="md-strong"></strong><em id="md-em"></em><del id="md-del"></del><a id="md-a"></a>
+  <h1 id="md-h1"></h1><h2 id="md-h2"></h2><h3 id="md-h3"></h3>
+  <h4 id="md-h4"></h4><h5 id="md-h5"></h5><h6 id="md-h6"></h6>
+  <ul id="md-ul"></ul><ol id="md-ol"></ol><ol><li id="md-li"></li></ol>
+  <blockquote id="md-blockquote"></blockquote><hr id="md-hr"><pre id="md-pre"></pre><code id="md-code"></code>
+  <div id="md-table-scroll" class="table-scroll"></div>
+  <table id="md-table"></table>
+  <table><thead id="md-thead"></thead><tbody id="md-tbody"></tbody><tbody><tr id="md-tr"></tr><tr><th id="md-th"></th><td id="md-td"></td></tr></tbody></table>
+</div>
+<img id="tpl-image" hidden>
+<div id="tpl-file" class="file" hidden></div>
+<div id="tpl-chip" class="chip" hidden>
+  <img id="chip-thumb" hidden>
+  <span id="chip-name" class="name"></span>
+  <button id="chip-remove" class="remove" type="button">×</button>
+</div>
+<div id="tpl-provider-model" class="provider-model" hidden></div>
+<div id="tpl-provider" class="entry" hidden>
+  <button id="entry-delete" class="provider-delete" type="button" hidden>删除</button>
+  <div id="entry-row" class="provider-row">
+    <button id="entry-edit" class="provider-edit" type="button">
+      <span id="entry-name" class="name"></span>
+      <span id="entry-detail" class="detail"></span>
+    </button>
+    <button id="entry-toggle" class="provider-switch" type="button" role="switch" aria-checked="false">
+      <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+    </button>
+  </div>
+</div>
+<div id="tpl-plugin" class="entry" role="listitem" hidden>
+  <div class="info">
+    <div id="entry-name" class="name"></div>
+    <div id="entry-detail" class="detail"></div>
+    <div id="entry-address" class="detail" hidden></div>
+    <div id="entry-error" class="plugin-error" hidden></div>
+  </div>
+  <button id="entry-refresh" type="button" hidden>刷新</button>
+  <button id="entry-toggle" class="toggle" type="button">停用</button>
+  <button id="entry-delete" class="delete" type="button">卸载</button>
+</div>
+</body>
+</html>

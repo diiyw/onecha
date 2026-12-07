@@ -1,0 +1,19 @@
+{
+  "entry": "main.json",
+  "clearColor": "#0f1115",
+  "engine": {
+    "features": ["render2d", "input2d", "ui-html", "ui-widgets", "ui-text-input"]
+  },
+  "scenes": ["main.json"],
+  "viewport": {
+    "mode": "fixed-width",
+    "width": 420,
+    "height": 900
+  },
+  "window": {
+    "title": "Onecha",
+    "icon": "branding/onecha-app-icon.png",
+    "width": 420,
+    "height": 900
+  }
+}

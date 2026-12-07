@@ -1,0 +1,10 @@
+{
+  "name": "Onecha",
+  "behavior": "Mod",
+  "space": "ui",
+  "components": {
+    "html": {"resource": "page"},
+    "input": {"pointer": true, "keyboard": true}
+  },
+  "resources": {"page": {"kind": "html", "path": "chat.html"}}
+}

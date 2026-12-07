@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256" role="img" aria-labelledby="title description">
+  <title id="title">OneCha</title>
+  <desc id="description">三条对话流汇成一个气泡，代表在 OneCha 中使用多个 AI 模型。</desc>
+  <defs>
+    <linearGradient id="background" x1="25" y1="0" x2="222" y2="256" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5089F0"/>
+      <stop offset=".55" stop-color="#346FE4"/>
+      <stop offset="1" stop-color="#1742B6"/>
+    </linearGradient>
+    <linearGradient id="mark" x1="115" y1="70" x2="153" y2="185" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset=".56" stop-color="#F0F6FF"/>
+      <stop offset="1" stop-color="#BDD7FF"/>
+    </linearGradient>
+    <mask id="channels" x="0" y="0" width="256" height="256" maskUnits="userSpaceOnUse">
+      <rect width="256" height="256" fill="#FFF"/>
+      <path d="M110 106h28c18 0 27-5 40-15l32-24
+               M110 133h28c18 0 27-5 40-15l32-24"
+            fill="none" stroke="#000" stroke-width="13" stroke-linecap="round"/>
+    </mask>
+  </defs>
+  <rect width="256" height="256" fill="url(#background)"/>
+  <path fill="url(#mark)" mask="url(#channels)"
+        d="M120 63h18c35 0 62 24 62 55s-27 55-62 55h-29
+           c-4 0-7 1-10 3l-21 14c-4 3-9 0-8-5l5-27
+           c-11-10-18-24-18-40 0-31 27-55 63-55Z"/>
+</svg>

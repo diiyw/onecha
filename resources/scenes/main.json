@@ -1,0 +1,4 @@
+{
+  "behavior": "Main",
+  "modules": [{"id": "chat", "mod": "resources/chat"}]
+}

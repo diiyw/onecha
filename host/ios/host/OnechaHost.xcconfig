@@ -1,0 +1,3 @@
+// Include this in the app target's build configuration when Xcode generates Info.plist.
+INFOPLIST_KEY_CFBundleDisplayName = Onecha
+INFOPLIST_KEY_NSLocalNetworkUsageDescription = Onecha 需要访问局域网，才能连接你配置的模型 API 和 MCP 插件。

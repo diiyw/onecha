@@ -1,0 +1,706 @@
+package chat
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/module"
+	"github.com/onix-engine/onix/scene"
+	htmlui "github.com/onix-engine/onix/ui/html"
+
+	"onecha.local/app/resources/chat/host"
+)
+
+// workerResult carries one background outcome back to the Onix thread.
+type workerResult struct {
+	kind      string
+	err       error
+	chat      *conversation
+	id        string
+	reasoning string
+	text      string
+	tools     []tool
+	plugin    Plugin
+	models    []string
+	request   uint64
+}
+
+// Mod owns the chat surface, its state, and the single-threaded UI updates.
+// Background work only pushes results into a queue that Update drains.
+type Mod struct {
+	context          *module.Context
+	document         module.HTMLNode
+	store            *store
+	llm              *llmClient
+	download         *http.Client
+	images           *attachmentImages
+	results          chan workerResult
+	wake             func()
+	hostPoll         uint64
+	closed           chan struct{}
+	loadingDir       bool
+	pickChat         *conversation
+	settings         Settings
+	chats            []*conversation
+	active           *conversation
+	blank            *conversation
+	answerView       *view
+	reasoningViews   map[string]*view
+	scrollTranscript bool
+	values           map[string]string
+	secrets          map[string]string
+	secretQueue      []secretRequest
+	hostSecret       *secretRequest
+	providerDraft    providerDraft
+	modelRequest     uint64
+	modelChoices     []modelChoice
+
+	providerSwipe rowSwipe
+
+	pluginDiscoveries map[string]pluginDiscovery
+	pluginDiscoveryID uint64
+	pluginPackageForm bool
+	pluginDownload    context.CancelFunc
+	pluginDownloadID  uint64
+
+	startupPluginsPending bool
+
+	picker       composerPicker
+	drawerPage   drawerPage
+	historyQuery string
+	historySwipe rowSwipe
+	dragging     bool
+	dragStartY   float32
+	dragSamples  []drawerSample
+}
+
+func (m *Mod) Install(c *module.Context) error {
+	document, err := module.HTML(c, c.Root())
+	if err != nil {
+		return err
+	}
+	m.context = c
+	m.document = document
+	m.store = newStore()
+	m.llm = newLLMClient()
+	m.download = newDownloadClient()
+	m.images = newAttachmentImages()
+	m.results = make(chan workerResult, 32)
+	m.settings = m.store.load()
+	m.pluginDiscoveries = make(map[string]pluginDiscovery)
+	m.blank = &conversation{}
+	m.active = m.blank
+	m.reasoningViews = make(map[string]*view)
+	m.closed = make(chan struct{})
+	m.values = make(map[string]string)
+	m.secrets = make(map[string]string)
+	if h := c.Host(); h != nil {
+		m.wake = h.RequestRender
+	}
+	if runtime.GOOS == "android" {
+		m.loadingDir = true
+		m.hostPoll = host.Issue(host.KindFilesDir, "")
+		m.node("theme-toggle").SetAttribute("disabled", "")
+	} else {
+		m.loadHistory()
+		m.loadActiveSecret()
+		if runtime.GOOS == "ios" {
+			m.startupPluginsPending = true
+		} else {
+			m.startSavedPlugins()
+		}
+	}
+
+	if surface := c.Content().Mut[htmlui.Surface](c.Content().Root()); surface != nil {
+		surface.Images = &htmlui.Images{Provider: m.images}
+	}
+
+	m.renderAttachments()
+	m.renderSettings()
+	m.renderTheme()
+	return nil
+}
+
+func (m *Mod) Destroy(*module.Context) error {
+	close(m.closed)
+	if m.providerDraft.cancel != nil {
+		m.providerDraft.cancel()
+	}
+	if m.pluginDownload != nil {
+		m.pluginDownload()
+	}
+	for key := range m.pluginDiscoveries {
+		m.stopPluginDiscovery(key)
+	}
+	for _, c := range m.chats {
+		if c.cancel != nil {
+			c.cancel()
+		}
+	}
+	return nil
+}
+
+// Update drains background results and native bridge replies on the Onix
+// thread. Nothing else in this module may touch UI state from a goroutine.
+func (m *Mod) Update(*module.Context, module.Tick) error {
+	if m.startupPluginsPending && host.HasEnteredForeground() {
+		m.startupPluginsPending = false
+		m.startSavedPlugins()
+	}
+	m.drainResults()
+	m.pollHost()
+	m.flushThumbnails()
+	return m.syncTranscriptScroll()
+}
+
+func (m *Mod) drainResults() {
+	refreshAnswer := false
+	for {
+		select {
+		case result := <-m.results:
+			if result.chat == m.active && !m.scrollTranscript {
+				m.scrollTranscript = m.transcriptAtBottom()
+			}
+			m.applyResult(result)
+			refreshAnswer = refreshAnswer || result.kind == "delta" && result.chat == m.active
+		default:
+			if refreshAnswer {
+				m.renderAnswer(m.active)
+			}
+			return
+		}
+	}
+}
+
+func (m *Mod) submit(result workerResult) {
+	select {
+	case m.results <- result:
+	case <-m.closed:
+		return
+	}
+	if m.wake != nil {
+		m.wake()
+	}
+}
+
+func (m *Mod) pollHost() {
+	if m.hostPoll == 0 {
+		return
+	}
+	result, ok := host.Reply(m.hostPoll)
+	if !ok {
+		return
+	}
+	m.hostPoll = 0
+	if m.loadingDir {
+		m.loadingDir = false
+		if result.Err == nil && filepath.IsAbs(result.Text) {
+			m.store.path = filepath.Join(result.Text, "onecha", "settings.json")
+			if _, err := os.Stat(m.store.path); err == nil {
+				m.settings = m.store.load()
+			}
+			m.loadHistory()
+		} else {
+			m.historyError("无法读取聊天记录目录")
+		}
+		m.loadActiveSecret()
+		m.startSecretRequest()
+		m.startSavedPlugins()
+		m.renderSettings()
+		m.renderTheme()
+		m.node("theme-toggle").RemoveAttribute("disabled")
+		return
+	}
+	if request := m.hostSecret; request != nil {
+		m.hostSecret = nil
+		m.applySecretResult(*request, result)
+	} else {
+		m.applyHostResult(result)
+		m.pickChat = nil
+	}
+	m.startSecretRequest()
+}
+
+func (m *Mod) flushThumbnails() {
+	if decoded := m.images.ready(); decoded != nil {
+		m.images.upload(decoded)
+	}
+}
+
+// --- events ---------------------------------------------------------------
+
+func (m *Mod) OnMessage(_ *module.Context, msg module.Message) error {
+	if msg.Topic != module.InputTopic {
+		return nil
+	}
+	event, ok := msg.Value[module.Input]()
+	if !ok {
+		return module.ErrType
+	}
+	m.handle(event)
+	return nil
+}
+
+func (m *Mod) handle(event module.Input) {
+	switch event.HTMLKind {
+	case htmlui.EventClick:
+		m.onClick(event.HTMLID)
+	case htmlui.EventChange:
+		m.changeProviderInput(event.HTMLID, event.Value)
+	case htmlui.EventSubmit:
+		if event.HTMLID == "prompt" && m.drawerPage == drawerClosed && m.picker == pickerClosed {
+			m.send()
+		}
+	case htmlui.EventInput:
+		if event.HTMLID == "prompt" {
+			m.active.draft = event.Value
+			m.resizePrompt(event.Value)
+			m.updateComposer()
+		} else if event.HTMLID == "model-search" {
+			if m.picker == pickerModels {
+				m.renderModelList(event.Value)
+			}
+		} else if event.HTMLID == "history-search" {
+			if m.drawerPage == drawerHistory {
+				m.searchHistory(event.Value)
+			}
+		} else {
+			m.changeProviderInput(event.HTMLID, event.Value)
+		}
+	}
+	if event.HTMLKind != "" {
+		return
+	}
+	if m.drawerPage == drawerHistory && m.handleHistoryInput(event) {
+		return
+	}
+	if m.drawerPage == drawerProviders {
+		m.handleProviderSwipe(event)
+	}
+	if m.onDrawerDrag(event) {
+		return
+	}
+	if m.drawerPage != drawerClosed {
+		if event.Event.Kind == scene.InputEventKeyDown && event.Event.Key == input.KeyEscape {
+			m.dismissDrawer()
+		}
+		return
+	}
+	if m.picker != pickerClosed {
+		if event.Event.Kind == scene.InputEventKeyDown && event.Event.Key == input.KeyEscape {
+			m.setPicker(pickerClosed)
+		}
+		return
+	}
+	if event.Event.Kind == scene.InputEventKeyDown && event.Event.Key == input.KeyEnter {
+		c := m.context.Content()
+		if field, ok := c.HTMLControl(c.Root(), "prompt"); ok && field == c.FocusedControl() {
+			if state, ok := c.Resource[*input.State](); ok && state.KeyModifiers(input.KeyEnter)&input.ModifierShift != 0 {
+				return
+			}
+			m.send()
+		}
+	}
+}
+
+// --- drawer drag ----------------------------------------------------------
+//
+// The grab bar drags the settings sheet down. A fast flick or a drag past the
+// halfway mark closes it; anything else springs back. Velocity is averaged over
+// the gesture rather than taken from the final sample, which is often zero.
+
+const (
+	drawerGrabID      = "drawer-grab"
+	drawerFlickSpeed  = 900  // px per second
+	drawerFlickMin    = 24   // px travelled before a flick counts
+	drawerCloseRatio  = 0.45 // fraction of the sheet height that closes it
+	drawerSampleLimit = 8
+)
+
+type drawerSample struct {
+	at time.Time
+	dy float32
+}
+
+func (m *Mod) onDrawerDrag(event module.Input) bool {
+	if m.drawerPage == drawerClosed {
+		m.dragging = false
+		return false
+	}
+	switch event.Event.Kind {
+	case scene.InputEventPress:
+		if !m.onGrabBar(event) {
+			return false
+		}
+		m.dragging = true
+		m.dragStartY = event.Event.Y
+		m.dragSamples = m.dragSamples[:0]
+		m.dragSamples = append(m.dragSamples, drawerSample{time.Now(), 0})
+		m.setDrawerOffset(0)
+		return true
+	case scene.InputEventMove:
+		if !m.dragging {
+			return false
+		}
+		// Only downward travel moves the sheet; upward is ignored so the bar
+		// cannot be pushed past its resting position.
+		offset := max(event.Event.Y-m.dragStartY, 0)
+		m.appendDragSample(offset)
+		m.setDrawerOffset(offset)
+		return true
+	case scene.InputEventRelease, scene.InputEventCancel:
+		if !m.dragging {
+			return false
+		}
+		m.dragging = false
+		if event.Event.Kind == scene.InputEventRelease {
+			offset := max(event.Event.Y-m.dragStartY, 0)
+			m.appendDragSample(offset)
+			flick := offset >= drawerFlickMin && m.dragVelocity() >= drawerFlickSpeed
+			if flick || offset >= m.drawerHeight()*drawerCloseRatio {
+				m.dismissDrawer()
+				return true
+			}
+		}
+		m.setDrawerOffset(0)
+		return true
+	}
+	return false
+}
+
+// onGrabBar reports whether the press landed on the grab area. Pointer events
+// that reach the module without an HTML id are routed from the module root, so
+// the bounds check keeps a press elsewhere in the sheet from starting a drag.
+func (m *Mod) onGrabBar(event module.Input) bool {
+	if event.HTMLID == drawerGrabID {
+		return true
+	}
+	if event.HTMLID != "" {
+		return false
+	}
+	bounds, ok := m.node(drawerGrabID).Bounds()
+	if !ok {
+		return false
+	}
+	x, y := event.Event.X, event.Event.Y
+	return x >= bounds.X && x <= bounds.X+bounds.Width && y >= bounds.Y && y <= bounds.Y+bounds.Height
+}
+
+func (m *Mod) appendDragSample(offset float32) {
+	now := time.Now()
+	if n := len(m.dragSamples); n > 0 && now.Sub(m.dragSamples[n-1].at) == 0 {
+		return
+	}
+	m.dragSamples = append(m.dragSamples, drawerSample{now, offset})
+	if len(m.dragSamples) > drawerSampleLimit {
+		m.dragSamples = m.dragSamples[1:]
+	}
+}
+
+// dragVelocity returns the downward speed in px per second over the samples
+// collected during the gesture.
+func (m *Mod) dragVelocity() float32 {
+	if len(m.dragSamples) < 2 {
+		return 0
+	}
+	first, last := m.dragSamples[0], m.dragSamples[len(m.dragSamples)-1]
+	elapsed := last.at.Sub(first.at).Seconds()
+	if elapsed <= 0 {
+		return 0
+	}
+	return float32(float64(last.dy-first.dy) / elapsed)
+}
+
+func (m *Mod) drawerHeight() float32 {
+	if bounds, ok := m.node("drawer").Bounds(); ok && bounds.Height > 0 {
+		return bounds.Height
+	}
+	return 1
+}
+
+// Move the drawer in layout so the grab control, scroll clip and contents
+// share the same displacement and hit-test coordinates.
+func (m *Mod) setDrawerOffset(offset float32) {
+	drawer := m.node("drawer")
+	if offset == 0 {
+		drawer.RemoveAttribute("style")
+		return
+	}
+	drawer.SetAttribute("style", "bottom: "+strconv.FormatFloat(-float64(offset), 'f', -1, 32)+"px")
+}
+
+func (m *Mod) onClick(id string) {
+	if m.historySwipe.suppressClick(id) || m.providerSwipe.suppressClick(id) {
+		return
+	}
+	switch id {
+	case "theme-toggle":
+		if !m.loadingDir {
+			m.settings.LightTheme = !m.settings.LightTheme
+			m.renderTheme()
+			if err := m.store.save(m.settings); err != nil {
+				slog.Warn("save theme preference", "error", err)
+			}
+		}
+	case "send":
+		m.send()
+	case "stop":
+		if m.active.cancel != nil {
+			m.active.cancel()
+		}
+	case "open-history":
+		m.setPanel(true)
+	case "open-settings", "back-settings", "back-plugin-settings":
+		m.setDrawerPage(drawerSettings)
+	case "back-history":
+		m.setDrawerPage(drawerHistory)
+	case "open-providers":
+		m.setDrawerPage(drawerProviders)
+		m.node("providers-status").SetText("")
+	case "open-provider-form":
+		if m.drawerPage == drawerProviders {
+			m.openProviderFormAt(providerChannel{}, drawerProviders)
+		}
+	case "open-plugins":
+		m.setDrawerPage(drawerPlugins)
+	case "open-plugin-form":
+		if m.drawerPage == drawerPlugins && !m.loadingDir {
+			m.openPluginForm()
+		}
+	case "back-plugins":
+		if m.drawerPage == drawerPluginForm {
+			m.closePluginForm()
+		}
+	case "plugin-type-mcp", "plugin-type-package":
+		if m.drawerPage == drawerPluginForm {
+			m.selectPluginType(id == "plugin-type-package")
+		}
+	case "save-plugin":
+		if m.drawerPage == drawerPluginForm {
+			m.savePluginForm()
+		}
+	case "new-chat":
+		m.openChat(m.blank)
+	case "settings-scrim":
+		m.dismissDrawer()
+	case "attach":
+		m.setAttachMenu(true)
+	case "attach-scrim":
+		m.setAttachMenu(false)
+	case "attach-image":
+		m.setAttachMenu(false)
+		m.pick(true)
+	case "attach-file":
+		m.setAttachMenu(false)
+		m.pick(false)
+	case "model-trigger":
+		m.setPicker(pickerModels)
+	case "model-close", "model-scrim":
+		m.setPicker(pickerClosed)
+	case "pick-model-custom":
+		if m.picker == pickerModels && !m.loadingDir {
+			m.openProviderForm(providerChannel{})
+		}
+	case "fetch-models":
+		if m.drawerPage == drawerProviderForm {
+			m.fetchProviderModels()
+		}
+	case "save-provider":
+		if m.drawerPage == drawerProviderForm {
+			m.saveProvider()
+		}
+	case "cancel-provider":
+		if m.drawerPage == drawerProviderForm {
+			m.closeProviderForm()
+		}
+	case "protocol-openai", "protocol-claude", "protocol-gemini":
+		protocol := providerProtocol(strings.TrimPrefix(id, "protocol-"))
+		if protocol != protocolOpenAI || m.providerDraft.channel.Protocol != protocolOpenAIResponses {
+			m.selectProviderProtocol(protocol)
+		}
+	case "provider-response":
+		switch m.providerDraft.channel.Protocol {
+		case protocolOpenAI:
+			m.selectProviderProtocol(protocolOpenAIResponses)
+		case protocolOpenAIResponses:
+			m.selectProviderProtocol(protocolOpenAI)
+		}
+	default:
+		if v := m.reasoningViews[id]; v != nil && m.drawerPage == drawerClosed && m.picker == pickerClosed {
+			v.reasoningExpanded = !v.reasoningExpanded
+			m.renderReasoningContent(v)
+		} else if model, ok := strings.CutPrefix(id, "pick-model-"); ok && m.picker == pickerModels {
+			m.chooseModel(model)
+		} else if effort, ok := strings.CutPrefix(id, "model-effort-"); ok && m.picker == pickerModelEffort {
+			m.chooseEffort(effort)
+		} else if providerID, ok := strings.CutPrefix(id, "provider-toggle-"); ok && m.drawerPage == drawerProviders {
+			m.toggleProvider(providerID)
+		} else if providerID, ok := strings.CutPrefix(id, "provider-edit-"); ok && m.drawerPage == drawerProviders {
+			if channel, ok := m.savedProvider(providerID); ok {
+				m.openProviderForm(channel)
+			}
+		} else if providerID, ok := strings.CutPrefix(id, "provider-delete-"); ok && m.drawerPage == drawerProviders && providerID == m.providerSwipe.openID {
+			m.deleteProvider(providerID)
+		} else if chatID, ok := strings.CutPrefix(id, "history-delete-"); ok && m.drawerPage == drawerHistory && chatID == m.historySwipe.openID {
+			m.deleteChat(chatID)
+		} else if chatID, ok := strings.CutPrefix(id, "chat-"); ok && m.drawerPage == drawerHistory {
+			if chatID == m.historySwipe.openID {
+				m.resetHistorySwipe()
+			} else {
+				m.openHistoryChat(chatID)
+			}
+		} else if strings.HasPrefix(id, "remove-") {
+			m.removeAttachment(strings.TrimPrefix(id, "remove-"))
+		} else if m.drawerPage == drawerPlugins && !m.loadingDir {
+			if key, ok := strings.CutPrefix(id, "plugin-toggle-"); ok {
+				m.togglePlugin(key)
+			} else if key, ok := strings.CutPrefix(id, "plugin-delete-"); ok {
+				m.deletePlugin(key)
+			} else if key, ok := strings.CutPrefix(id, "plugin-refresh-"); ok {
+				m.refreshPlugin(key)
+			}
+		}
+	}
+}
+
+func (m *Mod) renderTheme() {
+	theme, icon, label := "dark", "sun", "切换到亮色主题"
+	if m.settings.LightTheme {
+		theme, icon, label = "light", "moon", "切换到暗色主题"
+	}
+	m.node("app").SetAttribute("data-theme", theme)
+	m.node("theme-icon").SetAttribute("src", iconPrefix+icon)
+	button := m.node("theme-toggle")
+	button.SetAttribute("aria-label", label)
+	button.SetAttribute("title", label)
+}
+
+func (m *Mod) openHistoryChat(id string) {
+	for _, chat := range m.chats {
+		if chat.id == id {
+			m.openChat(chat)
+			break
+		}
+	}
+}
+
+type drawerPage int
+
+const (
+	drawerClosed drawerPage = iota
+	drawerHistory
+	drawerSettings
+	drawerProviders
+	drawerProviderForm
+	drawerPlugins
+	drawerPluginForm
+)
+
+func (m *Mod) setPanel(open bool) {
+	if open {
+		m.setDrawerPage(drawerHistory)
+	} else {
+		m.setDrawerPage(drawerClosed)
+	}
+}
+
+func (m *Mod) dismissDrawer() {
+	switch m.drawerPage {
+	case drawerProviderForm:
+		if m.providerDraft.saving {
+			m.setDrawerOffset(0)
+		} else {
+			m.closeProviderForm()
+		}
+	case drawerPluginForm:
+		m.closePluginForm()
+	default:
+		m.setDrawerPage(drawerClosed)
+	}
+}
+
+func (m *Mod) setDrawerPage(page drawerPage) {
+	if m.drawerPage == drawerProviders && page != drawerProviders {
+		m.resetProviderSwipe()
+	}
+	if page != drawerHistory {
+		m.resetHistorySwipe()
+	}
+	m.drawerPage = page
+	m.dragging = false
+	m.dragSamples = m.dragSamples[:0]
+	m.setDrawerOffset(0)
+	if page != drawerClosed {
+		m.setPicker(pickerClosed)
+		m.setAttachMenu(false)
+	}
+	m.node("panel").SetHidden(page == drawerClosed)
+	m.node("history-page").SetHidden(page != drawerHistory)
+	m.node("drawer-scroll").SetHidden(page != drawerSettings)
+	m.node("providers-page").SetHidden(page != drawerProviders)
+	m.node("provider-form").SetHidden(page != drawerProviderForm)
+	m.node("plugins-page").SetHidden(page != drawerPlugins)
+	m.node("plugin-form").SetHidden(page != drawerPluginForm)
+	switch page {
+	case drawerHistory:
+		m.node("drawer").SetAttribute("aria-label", "聊天历史")
+		m.renderHistory()
+	case drawerSettings:
+		m.node("drawer").SetAttribute("aria-label", "设置")
+	case drawerProviders:
+		m.node("drawer").SetAttribute("aria-label", "供应商")
+	case drawerProviderForm:
+		m.node("drawer").SetAttribute("aria-label", "供应商配置")
+	case drawerPlugins:
+		m.node("drawer").SetAttribute("aria-label", "插件")
+	case drawerPluginForm:
+		m.node("drawer").SetAttribute("aria-label", "添加插件")
+	}
+}
+
+// setAttachMenu shows or hides the popup anchored to the + button. The scrim
+// covers the whole window, so a click anywhere outside the popup closes it.
+func (m *Mod) setAttachMenu(open bool) {
+	if open {
+		m.setPicker(pickerClosed)
+	}
+	m.node("attach-sheet").SetHidden(!open)
+	m.node("attach-scrim").SetHidden(!open)
+}
+
+func (m *Mod) updateComposer() {
+	busy := m.active.cancel != nil
+	m.node("send").SetHidden(busy || strings.TrimSpace(m.active.draft) == "" && len(m.active.pending) == 0)
+	m.node("stop").SetHidden(!busy)
+}
+
+// --- DOM helpers ----------------------------------------------------------
+
+func (m *Mod) node(id string) module.HTMLNode {
+	node, _ := m.document.FindByID(id)
+	return node
+}
+
+func (m *Mod) setProviderStatus(text string) {
+	status := m.node("provider-status")
+	status.SetText(text)
+	status.SetHidden(text == "")
+}
+
+func (m *Mod) setPluginStatus(id, text string) {
+	status := m.node(id)
+	status.SetText(text)
+	status.SetHidden(text == "")
+}
+
+func (m *Mod) appendSystem(text string) {
+	m.appendMessage(message{Role: "system", Text: text})
+}

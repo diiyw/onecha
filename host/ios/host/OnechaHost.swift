@@ -1,0 +1,215 @@
+import Foundation
+import UIKit
+import UniformTypeIdentifiers
+
+/// OnechaHost polls commands queued by the Go runtime and answers them. Go
+/// never calls into Swift, so every call here is a plain poll from the main
+/// thread, driven once per frame by OnixMetalView.
+final class OnechaHost: NSObject, UIDocumentPickerDelegate {
+	static let shared = OnechaHost()
+
+	private static let kindPickImage: UInt64 = 1
+	private static let kindPickFile: UInt64 = 2
+	private static let kindSecretGet: UInt64 = 3
+	private static let kindSecretSet: UInt64 = 4
+	private static let kindSecretDelete: UInt64 = 5
+
+	private static let maxPickBytes = 16 * 1024 * 1024
+	private static let keychainService = "onecha.secrets"
+
+	private weak var hostView: UIView?
+	private let queue = DispatchQueue(label: "onecha.host.worker")
+	private var handledSequence: UInt64 = 0
+	private var pendingSequence: UInt64 = 0
+	private var busy = false
+
+	func attach(_ view: UIView) {
+		hostView = view
+	}
+
+	/// Resolves a presenter late, because the view has no window yet when the
+	/// runtime starts.
+	private func presentingViewController() -> UIViewController? {
+		var controller = hostView?.window?.rootViewController
+		while let presented = controller?.presentedViewController {
+			controller = presented
+		}
+		return controller
+	}
+
+	/// Polls one pending Go command and starts it. Called once per frame.
+	func sync() {
+		guard !busy else { return }
+		let packed = UInt64(OnixHostCommand())
+		let sequence = packed >> 8
+		guard sequence != 0, sequence != handledSequence else { return }
+		handledSequence = sequence
+		pendingSequence = sequence
+		switch packed & 0xff {
+		case Self.kindPickImage:
+			startPick(image: true)
+		case Self.kindPickFile:
+			startPick(image: false)
+		case Self.kindSecretGet, Self.kindSecretSet, Self.kindSecretDelete:
+			let kind = packed & 0xff
+			let payload = Self.commandText()
+			queue.async { [weak self] in
+				self?.secret(sequence: sequence, kind: kind, payload: payload)
+			}
+		default:
+			Self.complete(sequence, status: 1, text: "unknown host command")
+		}
+	}
+
+	// MARK: - Bridge helpers
+
+	private static func commandText() -> String {
+		let length = OnixHostCommandText(nil, 0)
+		guard length > 0 else { return "" }
+		var buffer = [CChar](repeating: 0, count: Int(length) + 1)
+		let written = buffer.withUnsafeMutableBufferPointer { pointer in
+			OnixHostCommandText(pointer.baseAddress, Int32(length))
+		}
+		guard written >= 0 else { return "" }
+		buffer[Int(written)] = 0
+		return String(cString: buffer)
+	}
+
+	private static func complete(_ sequence: UInt64, status: Int32, text: String, data: Data = Data()) {
+		if data.isEmpty {
+			OnixHostComplete(sequence, status, text, nil, 0)
+			return
+		}
+		data.withUnsafeBytes { raw in
+			let base = raw.baseAddress?.assumingMemoryBound(to: CChar.self)
+			OnixHostComplete(sequence, status, text, base, Int32(data.count))
+		}
+	}
+
+	// MARK: - Picking
+
+	private func startPick(image: Bool) {
+		guard let presenter = presentingViewController() else {
+			Self.complete(pendingSequence, status: 1, text: "host view controller is unavailable")
+			return
+		}
+		busy = true
+		let types = image ? [UTType.image] : [UTType.item]
+		let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+		picker.allowsMultipleSelection = false
+		picker.delegate = self
+		presenter.present(picker, animated: true)
+	}
+
+	func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+		busy = false
+		let sequence = pendingSequence
+		guard let url = urls.first else {
+			Self.complete(sequence, status: 1, text: "cancelled")
+			return
+		}
+		queue.async {
+			let scoped = url.startAccessingSecurityScopedResource()
+			defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+			do {
+				let data = try Data(contentsOf: url)
+				guard data.count <= Self.maxPickBytes else {
+					throw HostError.tooLarge
+				}
+				Self.complete(sequence, status: 0, text: url.lastPathComponent, data: data)
+			} catch {
+				Self.complete(sequence, status: 1, text: String(describing: error))
+			}
+		}
+	}
+
+	func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+		busy = false
+		Self.complete(pendingSequence, status: 1, text: "cancelled")
+	}
+
+	// MARK: - Secrets
+
+	private func secret(sequence: UInt64, kind: UInt64, payload: String) {
+		var name = payload
+		var value = ""
+		if let split = payload.firstIndex(of: "\n") {
+			name = String(payload[payload.startIndex..<split])
+			value = String(payload[payload.index(after: split)...])
+		}
+		do {
+			switch kind {
+			case Self.kindSecretGet:
+				let stored = try Keychain.read(service: Self.keychainService, account: name) ?? Data()
+				Self.complete(sequence, status: 0, text: "secret", data: stored)
+			case Self.kindSecretSet:
+				try Keychain.write(service: Self.keychainService, account: name, data: Data(value.utf8))
+				Self.complete(sequence, status: 0, text: "stored")
+			case Self.kindSecretDelete:
+				try Keychain.delete(service: Self.keychainService, account: name)
+				Self.complete(sequence, status: 0, text: "stored")
+			default:
+				Self.complete(sequence, status: 1, text: "unknown host command")
+			}
+		} catch {
+			Self.complete(sequence, status: 1, text: String(describing: error))
+		}
+	}
+
+	private enum HostError: Error {
+		case tooLarge
+	}
+}
+
+/// Minimal Keychain wrapper for the single API key secret.
+enum Keychain {
+	private static func baseQuery(service: String, account: String) -> [String: Any] {
+		[
+			kSecClass as String: kSecClassGenericPassword,
+			kSecAttrService as String: service,
+			kSecAttrAccount as String: account,
+		]
+	}
+
+	static func read(service: String, account: String) throws -> Data? {
+		var query = baseQuery(service: service, account: account)
+		query[kSecReturnData as String] = true
+		query[kSecMatchLimit as String] = kSecMatchLimitOne
+		var item: CFTypeRef?
+		let status = SecItemCopyMatching(query as CFDictionary, &item)
+		switch status {
+		case errSecSuccess:
+			return item as? Data
+		case errSecItemNotFound:
+			return nil
+		default:
+			throw KeychainError.status(status)
+		}
+	}
+
+	static func write(service: String, account: String, data: Data) throws {
+		let query = baseQuery(service: service, account: account)
+		let attributes: [String: Any] = [
+			kSecValueData as String: data,
+			kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+		]
+		let update = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+		if update == errSecSuccess { return }
+		if update != errSecItemNotFound { throw KeychainError.status(update) }
+		var insert = query
+		insert.merge(attributes) { _, new in new }
+		let added = SecItemAdd(insert as CFDictionary, nil)
+		guard added == errSecSuccess else { throw KeychainError.status(added) }
+	}
+
+	static func delete(service: String, account: String) throws {
+		let status = SecItemDelete(baseQuery(service: service, account: account) as CFDictionary)
+		guard status == errSecSuccess || status == errSecItemNotFound else {
+			throw KeychainError.status(status)
+		}
+	}
+
+	enum KeychainError: Error {
+		case status(OSStatus)
+	}
+}

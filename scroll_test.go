@@ -1,0 +1,137 @@
+package main
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/module"
+	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/scene"
+	"github.com/onix-engine/onix/ui"
+	htmlui "github.com/onix-engine/onix/ui/html"
+)
+
+func TestPromptGrowsBeforeScrolling(t *testing.T) {
+	h := newDragHarness(t)
+	h.click("settings-scrim")
+	ui.RegisterRuntimeFeature[ui.HTMLRenderer](h.world)
+	sync := func() {
+		t.Helper()
+		if err := ui.SyncSystem("").Run(h.world); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sync()
+	field, ok := htmlui.ControlByID(h.world, h.page, "prompt")
+	if !ok {
+		t.Fatal("missing prompt control")
+	}
+	check := func(value string, height float32, scrollbar bool) {
+		t.Helper()
+		if !htmlui.SetControlValue(h.world, field, value) {
+			t.Fatal("could not update prompt value")
+		}
+		if err := h.runtime.HandleHTMLEvent(htmlui.Event{Entity: h.page, ID: "prompt", Kind: htmlui.EventInput, Value: value}); err != nil {
+			t.Fatal(err)
+		}
+		h.pump()
+		sync()
+		prompt, _ := htmlui.NodeByID(h.world, h.page, "prompt")
+		if box, ok := prompt.Bounds(); !ok || box.Height != height {
+			t.Fatalf("prompt bounds = %+v, want height %v for %q", box, height, value)
+		}
+		for _, visual := range h.world.Query2[htmlui.ControlVisual, scene.Size2D]().All {
+			ref := visual.A.Ref()
+			if ref.Control == field && ref.Kind == htmlui.ControlVisualScrollTrackVertical {
+				if (visual.B.Ref().Height > 0) != scrollbar {
+					t.Fatalf("scrollbar height = %v, want visible = %v for %q", visual.B.Ref().Height, scrollbar, value)
+				}
+				return
+			}
+		}
+		t.Fatal("missing prompt scrollbar")
+	}
+	check("", 52, false)
+	check("第一行\n", 62, false)
+	check(strings.Repeat("一\n", 4)+"五", 128, false)
+	check(strings.Repeat("一\n", 5)+"六", 128, true)
+	check(strings.Repeat("换", 45), 62, false)
+	check("一行", 52, false)
+}
+
+func newSheetHarness(t *testing.T, vh float32) (*ecs.World, ecs.Entity) {
+	t.Helper()
+	source := os.DirFS(".")
+	plan, err := project.CompileProject(source, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := OnixRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	world := ecs.NewWorld()
+	runtime, err := module.New[OnixContentProfile](world, plan, registry, OnixModuleOptions(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = runtime.Close() })
+	if _, err := runtime.Manager().StartEntry(); err != nil {
+		t.Fatal(err)
+	}
+	world.InsertResource(scene.ViewportSize{Width: 420, Height: vh})
+	sync := func() {
+		for i := 0; i < 3; i++ {
+			if err := htmlui.Sync(world); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	sync()
+	var page ecs.Entity
+	for entity := range world.Query[htmlui.Surface]().All {
+		page = entity
+	}
+	if page == 0 {
+		t.Fatal("no surface")
+	}
+	for _, id := range []string{"open-history", "open-settings"} {
+		if err := runtime.HandleHTMLEvent(htmlui.Event{Entity: page, ID: id, Kind: htmlui.EventClick}); err != nil {
+			t.Fatal(err)
+		}
+		if err := runtime.Dispatch(); err != nil {
+			t.Fatal(err)
+		}
+		sync()
+	}
+	return world, page
+}
+
+// TestGrabBarIsOutsideScroller: the grab bar must not sit inside a scroll
+// viewport, or a touch drag on it is cancelled before the module sees it.
+func TestGrabBarIsOutsideScroller(t *testing.T) {
+	world, page := newSheetHarness(t, 700)
+	node, ok := htmlui.NodeByID(world, page, "drawer-grab")
+	if !ok {
+		t.Fatal("no drawer-grab")
+	}
+	bar, ok := node.Bounds()
+	if !ok {
+		t.Fatal("drawer-grab has no bounds")
+	}
+	scrollNode, ok := htmlui.NodeByID(world, page, "drawer-scroll")
+	if !ok {
+		t.Fatal("no drawer-scroll")
+	}
+	area, ok := scrollNode.Bounds()
+	if !ok {
+		t.Fatal("drawer-scroll has no bounds")
+	}
+	t.Logf("grab bar  %v", bar)
+	t.Logf("scroller  %v", area)
+	if bar.Y+bar.Height > area.Y+0.5 {
+		t.Fatalf("grab bar overlaps the scroller (bar bottom %v > scroller top %v): touch drags on the bar would scroll instead of closing", bar.Y+bar.Height, area.Y)
+	}
+}

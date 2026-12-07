@@ -1,0 +1,19 @@
+package __JAVA_PACKAGE__;
+
+/** JNI declarations for the Onecha host bridge exported by the Go runtime. */
+public final class OnechaNative {
+	private OnechaNative() {}
+
+	static native int textEditFlags();
+	static native String textEditValue();
+
+	public static long hostCommand() { return nativeHostCommand(); }
+	public static String hostCommandText() { return nativeHostCommandText(); }
+	public static void hostComplete(long sequence, int status, String text, byte[] data, int length) {
+		nativeHostComplete(sequence, status, text, data, length);
+	}
+
+	private static native long nativeHostCommand();
+	private static native String nativeHostCommandText();
+	private static native void nativeHostComplete(long sequence, int status, String text, byte[] data, int length);
+}

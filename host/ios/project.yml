@@ -15,8 +15,6 @@ targets:
       - OnechaApp.swift
       - OnechaHost.swift
       - OnixMetalView.swift
-      - OnixSystemSpeech.swift
-      - OnixSystemCamera.swift
       - Assets.xcassets
     configFiles:
       Debug: OnechaHost.xcconfig

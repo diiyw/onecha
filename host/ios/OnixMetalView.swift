@@ -250,7 +250,8 @@ final class OnixMetalView: UIView, UITextViewDelegate {
             }
             return true
         }
-        text.withCString { OnixTextInput(textInputConfig, $0) }
+        var bytes = text.utf8CString
+        bytes.withUnsafeMutableBufferPointer { OnixTextInput(textInputConfig, $0.baseAddress) }
         return true
     }
 

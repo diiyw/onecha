@@ -37,11 +37,11 @@ func main() {
 			log.Fatal(err)
 		}
 	case editor.BuildPlatformIOS:
-		workspace, err := iosWorkspace(root)
+		modFile, err := iosModuleFile(root)
 		if err != nil {
 			log.Fatal(err)
 		}
-		defer os.RemoveAll(filepath.Dir(workspace))
+		defer os.RemoveAll(filepath.Dir(modFile))
 		sdk, err := exec.Command("xcrun", "--sdk", "iphoneos", "--show-sdk-path").Output()
 		if err != nil {
 			log.Fatal(err)
@@ -52,7 +52,7 @@ func main() {
 			"CXX":         "xcrun --sdk iphoneos clang++",
 			"CGO_CFLAGS":  "-O2 " + flags,
 			"CGO_LDFLAGS": flags,
-			"GOWORK":      workspace,
+			"GOFLAGS":     strings.TrimSpace(os.Getenv("GOFLAGS") + " -modfile=" + modFile),
 		} {
 			if err := os.Setenv(name, value); err != nil {
 				log.Fatal(err)
@@ -68,7 +68,7 @@ func main() {
 
 // Onix v0.8.0's macOS Objective-C file needs an explicit iOS exclusion
 // because Go also matches the darwin build tag when targeting iOS.
-func iosWorkspace(project string) (string, error) {
+func iosModuleFile(project string) (string, error) {
 	const module = "github.com/onix-engine/onix"
 	locate := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", module)
 	locate.Dir = project
@@ -96,17 +96,20 @@ func iosWorkspace(project string) (string, error) {
 	if err := os.WriteFile(file, bytes.Replace(data, old, []byte("//go:build darwin && !ios\n"), 1), 0o644); err != nil {
 		return "", err
 	}
-	workspace := filepath.Join(temporary, "go.work")
-	for _, args := range [][]string{
-		{"work", "init", project},
-		{"work", "edit", "-replace", module + "=" + engine},
-	} {
-		cmd := exec.Command("go", args...)
-		cmd.Dir = temporary
-		cmd.Env = append(os.Environ(), "GOWORK="+workspace)
-		if output, err := cmd.CombinedOutput(); err != nil {
-			return "", fmt.Errorf("go %v: %w: %s", args, err, output)
+	for _, name := range []string{"go.mod", "go.sum"} {
+		contents, err := os.ReadFile(filepath.Join(project, name))
+		if err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(filepath.Join(temporary, name), contents, 0o644); err != nil {
+			return "", err
 		}
 	}
-	return workspace, nil
+	modFile := filepath.Join(temporary, "go.mod")
+	cmd := exec.Command("go", "mod", "edit", "-modfile="+modFile, "-replace", module+"="+engine)
+	cmd.Dir = project
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("set iOS module replacement: %w: %s", err, output)
+	}
+	return modFile, nil
 }

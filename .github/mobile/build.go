@@ -66,8 +66,8 @@ func main() {
 	}
 }
 
-// Onix v0.8.0's macOS Objective-C file needs an explicit iOS exclusion
-// because Go also matches the darwin build tag when targeting iOS.
+// Onix v0.8.0's iOS template needs its Metal surface functions and must
+// exclude the macOS-only AppKit source when Go matches the darwin tag.
 func iosModuleFile(project string) (string, error) {
 	const module = "github.com/onix-engine/onix"
 	locate := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", module)
@@ -96,6 +96,9 @@ func iosModuleFile(project string) (string, error) {
 	if err := os.WriteFile(file, bytes.Replace(data, old, []byte("//go:build darwin && !ios\n"), 1), 0o644); err != nil {
 		return "", err
 	}
+	if err := patchIOSSurface(engine); err != nil {
+		return "", err
+	}
 	for _, name := range []string{"go.mod", "go.sum"} {
 		contents, err := os.ReadFile(filepath.Join(project, name))
 		if err != nil {
@@ -112,4 +115,27 @@ func iosModuleFile(project string) (string, error) {
 		return "", fmt.Errorf("set iOS module replacement: %w: %s", err, output)
 	}
 	return modFile, nil
+}
+
+func patchIOSSurface(engine string) error {
+	file := filepath.Join(engine, "window", "mobile.go")
+	contents, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	source := string(contents)
+	replacements := [][2]string{
+		{"func SetNativeSurface(surface uintptr", "func SetMetalSurface(surface uintptr"},
+		{"render.NewAndroidDriver(render.NativeSurface{\n\t\tKind:   render.NativeSurfaceAndroid,\n\t\tWindow: surface,",
+			"render.NewMetalDriver(render.MetalSurface{\n\t\tLayer:  surface,"},
+		{"\tcontext.nativeSurface = surface\n", ""},
+		{"func ClearNativeSurface()", "func ClearMetalSurface()"},
+	}
+	for _, replacement := range replacements {
+		if strings.Count(source, replacement[0]) != 1 {
+			return fmt.Errorf("unexpected mobile surface implementation in %s", file)
+		}
+		source = strings.Replace(source, replacement[0], replacement[1], 1)
+	}
+	return os.WriteFile(file, []byte(source), 0o644)
 }

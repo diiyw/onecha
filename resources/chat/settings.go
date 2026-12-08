@@ -58,14 +58,16 @@ func (p providerChannel) secretID() string {
 
 // Plugin is an added MCP endpoint or an installed package of servers and prompts.
 type Plugin struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	Version  string   `json:"version,omitempty"`
-	Enabled  bool     `json:"enabled"`
-	MCPURL   string   `json:"mcpUrl,omitempty"`
-	Servers  []string `json:"servers,omitempty"`
-	Prompts  []string `json:"prompts,omitempty"`
-	Checksum string   `json:"checksum,omitempty"`
+	Script   *pluginScript     `json:"script,omitempty"`
+	Skills   map[string]string `json:"skills,omitempty"`
+	ID       string            `json:"id"`
+	Name     string            `json:"name"`
+	Version  string            `json:"version,omitempty"`
+	Enabled  bool              `json:"enabled"`
+	MCPURL   string            `json:"mcpUrl,omitempty"`
+	Servers  []string          `json:"servers,omitempty"`
+	Prompts  []string          `json:"prompts,omitempty"`
+	Checksum string            `json:"checksum,omitempty"`
 }
 
 // Settings is the persisted application state. API keys are stored separately.
@@ -73,7 +75,11 @@ type Settings struct {
 	Channels      []providerChannel `json:"channels"`
 	ActiveChannel string            `json:"activeChannel,omitempty"`
 	Plugins       []Plugin          `json:"plugins"`
+	FileRoots     []string          `json:"fileRoots,omitempty"`
+	SkillRoots    []string          `json:"skillRoots,omitempty"`
+	Language      uiLanguage        `json:"language,omitempty"`
 	LightTheme    bool              `json:"lightTheme,omitempty"`
+	AllowAllTools bool              `json:"allowAllTools,omitempty"`
 }
 
 // store persists settings as JSON on the platform's private filesystem.

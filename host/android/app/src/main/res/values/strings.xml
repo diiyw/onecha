@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Onecha</string>
+    <string name="update_permission_required">Allow Onecha to install apps to continue updating.</string>
 </resources>

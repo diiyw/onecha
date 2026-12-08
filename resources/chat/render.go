@@ -12,14 +12,34 @@ import (
 
 // view is one rendered message row with its DOM handles.
 type view struct {
-	row               module.HTMLNode
-	text              module.HTMLNode
-	reasoningToggle   module.HTMLNode
-	reasoningContent  module.HTMLNode
-	reasoningExpanded bool
-	reasoningText     string
-	shownReasoning    string
-	shownAnswer       string
+	row   module.HTMLNode
+	parts []partView
+}
+
+type partView struct {
+	text      module.HTMLNode
+	shownText string
+	reasoning *reasoningView
+	tool      *toolView
+}
+
+type reasoningView struct {
+	row       module.HTMLNode
+	toggle    module.HTMLNode
+	content   module.HTMLNode
+	id        string
+	expanded  bool
+	thinking  bool
+	text      string
+	shownText string
+}
+
+type toolView struct {
+	row      module.HTMLNode
+	toggle   module.HTMLNode
+	output   module.HTMLNode
+	expanded bool
+	activity toolActivity
 }
 
 func (m *Mod) template(id string) module.HTMLNode {
@@ -63,23 +83,16 @@ func (m *Mod) appendMessage(msg message) *view {
 	}
 	row.SetHidden(false)
 	row.SetAttribute("class", "message "+msg.Role)
-	v := &view{row: row, text: m.child(row, "msg-text")}
-	if msg.Role == "assistant" {
-		id := "reasoning-toggle-" + strconv.Itoa(len(m.reasoningViews))
-		v.reasoningToggle = m.child(row, "reasoning-toggle")
-		v.reasoningContent = m.child(row, "reasoning-content")
-		v.reasoningToggle.SetAttribute("id", id)
-		v.reasoningContent.SetAttribute("id", id+"-content")
-		v.reasoningToggle.SetAttribute("aria-controls", id+"-content")
-		m.reasoningViews[id] = v
-		m.renderReasoning(v, msg.Reasoning, msg.Pending)
-	}
-	if msg.Role == "system" {
-		v.text.SetText(msg.Text)
-		v.text.SetHidden(msg.Text == "")
-	} else {
-		v.text.SetAttribute("class", "message-text markdown")
-		m.renderMessageText(v, msg.Text)
+	v := &view{row: row}
+	m.renderMessageParts(v, msg.Parts)
+	if strings.TrimSpace(msg.Text) != "" {
+		text := m.appendMessageText(row, msg.Role != "system")
+		text.SetHidden(false)
+		if msg.Role == "system" {
+			text.SetText(msg.Text)
+		} else {
+			m.renderMarkdown(text, msg.Text)
+		}
 	}
 	files := m.child(row, "msg-files")
 	files.SetHidden(len(msg.Files) == 0)
@@ -89,22 +102,83 @@ func (m *Mod) appendMessage(msg message) *view {
 	return v
 }
 
-func (m *Mod) renderMessageText(v *view, text string) {
-	if v.shownAnswer == text {
-		return
+func (m *Mod) appendMessageText(parent module.HTMLNode, markdown bool) module.HTMLNode {
+	text := m.template("tpl-message-text").Clone()
+	text.RemoveAttribute("id")
+	if markdown {
+		text.SetAttribute("class", "message-text markdown")
 	}
-	v.shownAnswer = text
-	v.text.SetHidden(strings.TrimSpace(text) == "")
-	m.renderMarkdown(v.text, text)
+	parent.Append(text)
+	return text
 }
 
-func (m *Mod) renderReasoning(v *view, text string, thinking bool) {
-	v.reasoningText = text
-	available := strings.TrimSpace(text) != ""
-	m.child(v.row, "msg-reasoning").SetHidden(!available && !thinking)
-	label := "已思考"
+// Only the last rendered part can still receive text or a status update.
+func (m *Mod) renderMessageParts(v *view, parts []messagePart) {
+	if last := len(v.parts) - 1; last >= 0 {
+		m.renderPart(&v.parts[last], parts[last])
+	}
+	for _, part := range parts[len(v.parts):] {
+		var rendered partView
+		switch part.kind {
+		case partText:
+			rendered.text = m.appendMessageText(v.row, true)
+		case partReasoning:
+			if part.thinking || strings.TrimSpace(part.text) != "" {
+				rendered.reasoning = m.appendReasoning(v.row)
+			}
+		case partTool:
+			rendered.tool = m.appendToolActivity(v.row)
+		}
+		m.renderPart(&rendered, part)
+		v.parts = append(v.parts, rendered)
+	}
+}
+
+func (m *Mod) renderPart(v *partView, part messagePart) {
+	switch part.kind {
+	case partText:
+		if v.shownText != part.text {
+			v.shownText = part.text
+			v.text.SetHidden(strings.TrimSpace(part.text) == "")
+			m.renderMarkdown(v.text, part.text)
+		}
+	case partReasoning:
+		if v.reasoning == nil {
+			return
+		}
+		if !part.thinking && strings.TrimSpace(part.text) == "" {
+			v.reasoning.row.Remove()
+			delete(m.reasoningViews, v.reasoning.id)
+			v.reasoning = nil
+			return
+		}
+		m.renderReasoning(v.reasoning, part.text, part.thinking)
+	case partTool:
+		m.renderToolActivity(v.tool, part.tool)
+	}
+}
+
+func (m *Mod) appendReasoning(parent module.HTMLNode) *reasoningView {
+	row := m.template("tpl-reasoning").Clone()
+	row.RemoveAttribute("id")
+	parent.Append(row)
+	row.SetHidden(false)
+	id := "reasoning-toggle-" + strconv.Itoa(len(m.reasoningViews))
+	v := &reasoningView{
+		row: row, id: id, toggle: m.child(row, "reasoning-toggle"), content: m.child(row, "reasoning-content"),
+	}
+	v.toggle.SetAttribute("id", id)
+	v.content.SetAttribute("id", id+"-content")
+	v.toggle.SetAttribute("aria-controls", id+"-content")
+	m.reasoningViews[id] = v
+	return v
+}
+
+func (m *Mod) renderReasoning(v *reasoningView, text string, thinking bool) {
+	v.text, v.thinking = text, thinking
+	label := m.tr("reasoning.done")
 	if thinking {
-		label = "正在思考"
+		label = m.tr("reasoning.active")
 	}
 	m.child(v.row, "reasoning-label").SetText(label)
 	m.child(v.row, "reasoning-spinner").SetHidden(!thinking)
@@ -112,19 +186,80 @@ func (m *Mod) renderReasoning(v *view, text string, thinking bool) {
 	m.renderReasoningContent(v)
 }
 
-func (m *Mod) renderReasoningContent(v *view) {
-	v.reasoningToggle.SetAttribute("aria-expanded", strconv.FormatBool(v.reasoningExpanded))
-	v.reasoningContent.SetHidden(!v.reasoningExpanded)
-	if !v.reasoningExpanded {
+func (m *Mod) renderReasoningContent(v *reasoningView) {
+	v.toggle.SetAttribute("aria-expanded", strconv.FormatBool(v.expanded))
+	v.content.SetHidden(!v.expanded)
+	if !v.expanded {
 		return
 	}
-	text := v.reasoningText
+	text := v.text
 	if strings.TrimSpace(text) == "" {
-		text = "等待思考内容…"
+		text = m.tr("reasoning.wait")
 	}
-	if text != v.shownReasoning {
-		v.shownReasoning = text
-		m.renderMarkdown(v.reasoningContent, text)
+	if text != v.shownText {
+		v.shownText = text
+		m.renderMarkdown(v.content, text)
+	}
+}
+
+func (m *Mod) appendToolActivity(parent module.HTMLNode) *toolView {
+	row := m.template("tpl-tool-activity").Clone()
+	row.RemoveAttribute("id")
+	parent.Append(row)
+	row.SetHidden(false)
+	tv := &toolView{row: row, toggle: m.child(row, "tool-toggle"), output: m.child(row, "tool-output")}
+	id := "tool-toggle-" + strconv.Itoa(len(m.toolViews))
+	tv.toggle.SetAttribute("id", id)
+	tv.output.SetAttribute("id", id+"-content")
+	tv.toggle.SetAttribute("aria-controls", id+"-content")
+	m.toolViews[id] = tv
+	return tv
+}
+
+func (m *Mod) renderToolActivity(v *toolView, activity toolActivity) {
+	v.activity = activity
+	caption := activity.Caption
+	if _, known := translations[caption.Key]; !known {
+		caption = builtinToolCaption(activity.Name)
+	}
+	m.child(v.row, "tool-name").SetText(caption.text(m.settings.Language))
+	v.row.SetAttribute("data-status", string(activity.Status))
+	m.child(v.row, "tool-status").SetText(m.tr(activity.Status.labelKey()))
+	m.child(v.row, "tool-spinner").SetHidden(activity.Status != toolRunning)
+	m.child(v.row, "tool-check").SetHidden(activity.Status != toolComplete)
+	m.child(v.row, "tool-indicator").SetHidden(activity.Status == toolRunning || activity.Status == toolComplete)
+	m.renderToolOutput(v)
+}
+
+func (m *Mod) renderToolOutput(v *toolView) {
+	v.toggle.SetAttribute("aria-expanded", strconv.FormatBool(v.expanded))
+	v.output.SetHidden(!v.expanded)
+	if v.expanded {
+		output := v.activity.Output
+		if output == "" {
+			output = m.tr("tool.empty")
+			if v.activity.Status == toolRunning || v.activity.Status == toolWaiting {
+				output = m.tr("tool.wait")
+			}
+		}
+		v.output.SetText(output)
+	}
+}
+
+func (status toolStatus) labelKey() string {
+	switch status {
+	case toolRunning:
+		return "tool.running"
+	case toolWaiting:
+		return "tool.waiting"
+	case toolComplete:
+		return "tool.complete"
+	case toolDenied:
+		return "tool.denied"
+	case toolStopped:
+		return "tool.stopped"
+	default:
+		return "tool.failed"
 	}
 }
 
@@ -157,7 +292,9 @@ func (m *Mod) renderAttachments() {
 			thumb.SetAttribute("src", file.ThumbURL)
 		}
 		m.child(chip, "chip-name").SetText(file.Name)
-		m.child(chip, "chip-remove").SetAttribute("id", "remove-"+file.ThumbURL)
+		remove := m.child(chip, "chip-remove")
+		remove.SetAttribute("id", "remove-"+file.ThumbURL)
+		remove.SetAttribute("aria-label", m.tr("attachment.removeNamed", file.Name))
 	}
 }
 
@@ -180,7 +317,7 @@ func (m *Mod) renderPlugins() {
 		entry.RemoveAttribute("id")
 		entry.SetHidden(false)
 		m.child(entry, "entry-name").SetText(plugin.Name)
-		kind := "插件包"
+		kind := m.tr("plugins.package")
 		if plugin.MCPURL != "" {
 			kind = "MCP"
 			address := m.child(entry, "entry-address")
@@ -189,34 +326,36 @@ func (m *Mod) renderPlugins() {
 		} else if plugin.Version != "" {
 			kind += " " + plugin.Version
 		}
-		status, action := "已启动", "停用"
+		status, action := m.tr("plugins.started"), "disable"
 		switch {
 		case !plugin.Enabled:
-			status, action = "已停用", "启动"
+			status, action = m.tr("plugins.disabled"), "enable"
 		case state.cancel != nil:
-			status = "正在连接…"
+			status = m.tr("plugins.connecting")
 		case state.err != nil:
-			status = "连接失败"
+			status = m.tr("plugins.connectFailed")
 			if len(state.tools) > 0 {
-				status = strconv.Itoa(len(state.tools)) + " 个工具可用"
+				status = m.count("plugins.availableTools", len(state.tools))
 			}
 			failure := m.child(entry, "entry-error")
-			failure.SetText(state.err.Error())
+			failure.SetText(m.settings.Language.errorText(state.err))
 			failure.SetHidden(false)
 		case hasServers:
-			status = strconv.Itoa(len(state.tools)) + " 个工具"
+			status = m.count("plugins.toolCount", len(state.tools))
 		}
 		m.child(entry, "entry-detail").SetText(kind + " · " + status)
 		toggle := m.child(entry, "entry-toggle")
 		toggle.SetAttribute("id", "plugin-toggle-"+key)
-		toggle.SetText(action)
-		toggle.SetAttribute("aria-label", action+" "+plugin.Name)
+		toggle.SetText(m.tr("plugins." + action))
+		toggle.SetAttribute("aria-label", m.tr("plugins."+action+"Named", plugin.Name))
 		remove := m.child(entry, "entry-delete")
 		remove.SetAttribute("id", "plugin-delete-"+key)
-		remove.SetAttribute("aria-label", "移除 "+plugin.Name)
+		remove.SetText(m.tr("plugins.remove"))
+		remove.SetAttribute("aria-label", m.tr("plugins.removeNamed", plugin.Name))
 		refresh := m.child(entry, "entry-refresh")
 		refresh.SetAttribute("id", "plugin-refresh-"+key)
-		refresh.SetAttribute("aria-label", "刷新 "+plugin.Name+" 的工具")
+		refresh.SetText(m.tr("plugins.refresh"))
+		refresh.SetAttribute("aria-label", m.tr("plugins.refreshNamed", plugin.Name))
 		refresh.SetHidden(!hasServers || state.cancel != nil)
 	}
 }

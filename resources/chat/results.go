@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"onecha.local/app/resources/chat/host"
+	"github.com/diiyw/onecha/resources/chat/host"
 )
 
 // applyResult applies one background outcome on the Onix thread.
@@ -15,30 +15,125 @@ func (m *Mod) applyResult(result workerResult) {
 		return
 	}
 	switch result.kind {
+	case "update-check":
+		m.finishUpdateCheck(result.update, result.err)
+	case "update-open":
+		m.finishUpdate(result.err)
+	case "round-start":
+		chat := result.chat
+		entry := &chat.Messages[chat.answer]
+		chat.roundStart = len(entry.Parts)
+		entry.Parts = append(entry.Parts, messagePart{kind: partReasoning, thinking: true})
+	case "retry-start":
+		m.restartRound(result.chat)
+	case "retry-confirmation":
+		if result.retry.ctx.Err() != nil {
+			return
+		}
+		chat := result.chat
+		chat.retry = result.retry
+		chat.Messages[chat.answer].finishReasoning()
+		m.renderAnswer(chat)
+		if chat == m.active {
+			m.updateComposer()
+		}
 	case "delta":
 		m.applyDelta(result)
 	case "done":
 		m.applyDone(result)
-	case "tool":
-		m.chatNotice(result.chat, result.text)
+	case "tool-start":
+		chat := result.chat
+		entry := &chat.Messages[chat.answer]
+		entry.finishReasoning()
+		entry.Parts = append(entry.Parts, messagePart{
+			kind: partTool,
+			tool: result.activity,
+		})
+		m.renderAnswer(chat)
+	case "tool-done":
+		chat := result.chat
+		m.updateToolActivity(chat, result.toolStatus, result.text)
+		if chat.approval != nil {
+			chat.approval = nil
+			if chat == m.active {
+				m.updateComposer()
+			}
+		}
 	case "plugin-tools":
 		m.applyPluginTools(result)
-	case "plugin":
+	case "plugin", "plugin-ready":
 		m.applyPlugin(result)
 	case "models":
 		m.applyModelList(result)
+	case "approval":
+		if result.approval.ctx.Err() != nil {
+			return
+		}
+		if m.settings.AllowAllTools {
+			result.approval.reply <- true
+			return
+		}
+		result.chat.approval = result.approval
+		m.updateToolActivity(result.chat, toolWaiting, "")
+		if result.chat == m.active {
+			m.updateComposer()
+		}
 	}
+}
+
+func (m *Mod) restartRound(chat *conversation) {
+	entry := &chat.Messages[chat.answer]
+	start := chat.roundStart
+	clear(entry.Parts[start:])
+	entry.Parts = append(entry.Parts[:start], messagePart{kind: partReasoning, thinking: true})
+	if chat == m.active && m.answerView != nil {
+		v := m.answerView
+		for _, part := range v.parts[start:] {
+			part.text.Remove()
+			if part.reasoning != nil {
+				part.reasoning.row.Remove()
+				delete(m.reasoningViews, part.reasoning.id)
+			}
+		}
+		clear(v.parts[start:])
+		v.parts = v.parts[:start]
+		m.renderAnswer(chat)
+	}
+}
+
+// Calls execute serially within a turn, so status updates belong to the last call.
+func (m *Mod) updateToolActivity(chat *conversation, status toolStatus, output string) {
+	activity := &chat.Messages[chat.answer].lastPart().tool
+	activity.Status = status
+	activity.Output = output
+	m.renderAnswer(chat)
 }
 
 func (m *Mod) applyDelta(result workerResult) {
 	chat := result.chat
 	entry := &chat.Messages[chat.answer]
-	entry.Text += result.text
-	entry.Reasoning += result.reasoning
-	if strings.TrimSpace(result.text) != "" {
-		entry.Pending = false
-	} else if strings.TrimSpace(result.reasoning) != "" {
-		entry.Pending = true
+	if result.reasoning != "" {
+		part := entry.lastPart()
+		if part == nil || part.kind != partReasoning || !part.thinking {
+			entry.Parts = append(entry.Parts, messagePart{kind: partReasoning, thinking: true})
+			part = entry.lastPart()
+		}
+		part.text += result.reasoning
+	}
+	if result.text != "" {
+		entry.finishReasoning()
+		part := entry.lastPart()
+		if part != nil && part.kind == partText {
+			part.text += result.text
+		} else {
+			entry.Parts = append(entry.Parts, messagePart{kind: partText, text: result.text})
+		}
+	}
+}
+
+func (entry *message) finishReasoning() {
+	if part := entry.lastPart(); part != nil && part.kind == partReasoning {
+		part.thinking = false
 	}
 }
 
@@ -46,9 +141,7 @@ func (m *Mod) renderAnswer(chat *conversation) {
 	if chat != m.active || m.answerView == nil {
 		return
 	}
-	entry := &chat.Messages[chat.answer]
-	m.renderMessageText(m.answerView, entry.Text)
-	m.renderReasoning(m.answerView, entry.Reasoning, entry.Pending)
+	m.renderMessageParts(m.answerView, chat.Messages[chat.answer].Parts)
 }
 
 func (m *Mod) chatNotice(chat *conversation, text string) {
@@ -63,14 +156,16 @@ func (m *Mod) applyDone(result workerResult) {
 	chat := result.chat
 	chat.cancel()
 	chat.cancel = nil
+	chat.approval = nil
+	chat.retry = nil
 	entry := &chat.Messages[chat.answer]
-	entry.Pending = false
-	if entry.Text == "" && result.text != "" {
-		entry.Text = result.text
+	entry.finishReasoning()
+	if result.stopped && entry.plainText() == "" {
+		entry.Parts = append(entry.Parts, messagePart{kind: partText, text: m.tr("chat.stopped")})
 	}
 	m.renderAnswer(chat)
 	if result.err != nil {
-		m.chatNotice(chat, "请求失败："+result.err.Error())
+		m.chatNotice(chat, m.tr("chat.failed", result.err))
 	}
 	if chat == m.active {
 		m.answerView = nil
@@ -79,7 +174,7 @@ func (m *Mod) applyDone(result workerResult) {
 	m.saveChat(chat)
 	if m.drawerPage == drawerHistory {
 		if preview, ok := m.document.FindByID("history-preview-" + chat.id); ok {
-			preview.SetText(chat.historyPreview())
+			preview.SetText(chat.historyPreview(m.settings.Language))
 		}
 	}
 }
@@ -87,7 +182,7 @@ func (m *Mod) applyDone(result workerResult) {
 // applyHostResult handles one native bridge reply.
 func (m *Mod) applyHostResult(result host.Result) {
 	if result.Err != nil {
-		m.node("settings-status").SetText("原生操作失败：" + result.Err.Error())
+		m.node("settings-status").SetText(m.tr("host.failed", result.Err))
 		return
 	}
 	switch {

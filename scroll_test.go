@@ -61,6 +61,84 @@ func TestPromptGrowsBeforeScrolling(t *testing.T) {
 	check("一行", 52, false)
 }
 
+func TestTranscriptScrollsExistingReasoningWhenReplyFirstOverflows(t *testing.T) {
+	h := newDragHarness(t)
+	h.click("settings-scrim")
+	node := func(id string) htmlui.Node {
+		t.Helper()
+		n, ok := htmlui.NodeByID(h.world, h.page, id)
+		if !ok {
+			t.Fatal("missing", id)
+		}
+		return n
+	}
+	assertScrollbar := func(visible bool) ecs.Entity {
+		t.Helper()
+		if err := syncTranscriptScrollbarVisibility(&ecs.SystemContext{World: h.world}); err != nil {
+			t.Fatal(err)
+		}
+		area, ok := node("messages").ScrollContainer()
+		if !ok {
+			t.Fatal("missing transcript scroll container")
+		}
+		for _, bar := range h.world.Query2[htmlui.ScrollbarPart, scene.Visibility]().All {
+			part := bar.A.Ref()
+			if part.Axis == htmlui.ScrollbarVertical && part.Kind == htmlui.ScrollbarThumb && part.Area == area {
+				if got := bar.B.Ref().Visible; got != visible {
+					t.Errorf("vertical transcript scrollbar visible = %v, want %v", got, visible)
+				}
+				return area
+			}
+		}
+		t.Error("missing transcript scrollbar thumb")
+		return area
+	}
+	assertScrollbar(false)
+	transcript := node("transcript")
+	node("empty").SetHidden(true)
+	reasoning := node("tpl-reasoning").Clone()
+	reasoning.RemoveAttribute("id")
+	reasoning.SetHidden(false)
+	toggle, _ := reasoning.FindByID("reasoning-toggle")
+	toggle.SetAttribute("id", "test-reasoning-toggle")
+	reply := node("tpl-message-text").Clone()
+	reply.RemoveAttribute("id")
+	reply.SetHidden(false)
+	reply.SetAttribute("style", "white-space: pre-wrap")
+	reply.SetText("Short reply")
+	if !transcript.Append(reasoning) || !transcript.Append(reply) {
+		t.Fatal("could not append transcript parts")
+	}
+	h.pump()
+	assertScrollbar(false)
+	toggleY := func() float32 {
+		t.Helper()
+		control, ok := htmlui.ControlByID(h.world, h.page, "test-reasoning-toggle")
+		if !ok {
+			t.Fatal("missing rendered reasoning toggle")
+		}
+		return h.world.GetRef[scene.UITransform](control).Translation.Y.Value
+	}
+	before := toggleY()
+	reply.SetText(strings.Repeat("Streaming reply\n", 36) + "Last line")
+	h.pump()
+	area := assertScrollbar(true)
+	scroll := h.world.GetMut[scene.UIScroll](area)
+	offset := scroll.ViewportSize.Y() - scroll.ContentSize.Y()
+	if offset >= 0 {
+		t.Fatal("reply must overflow the transcript viewport")
+	}
+	scroll.Position[1] = offset
+	htmlui.SyncScrollContent(h.world)
+	if after := toggleY(); after != before+offset {
+		t.Fatalf("reasoning toggle Y = %v, want %v after scrolling %v", after, before+offset, offset)
+	}
+	transcript.Clear()
+	node("empty").SetHidden(false)
+	h.pump()
+	assertScrollbar(false)
+}
+
 func newSheetHarness(t *testing.T, vh float32) (*ecs.World, ecs.Entity) {
 	t.Helper()
 	source := os.DirFS(".")

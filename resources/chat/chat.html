@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html id="document" lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <title>Onecha</title>
@@ -18,7 +18,8 @@ button { cursor: pointer; padding: 0; }
 #theme-toggle:focus-visible { outline: 2px solid #749aff; outline-offset: -2px; }
 
 /* ---- messages ---- */
-#messages { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 22px 16px 12px; scrollbar-width: thin; scrollbar-color: #343d50 transparent; }
+/* Bind retained message visuals to the scroll area before the first reply overflows. */
+#messages { flex: 1; min-height: 0; overflow-y: scroll; overflow-x: hidden; padding: 22px 16px 12px; scrollbar-width: thin; scrollbar-color: #343d50 transparent; }
 #empty { margin-top: 98px; text-align: center; color: #6f778b; font-size: 14px; line-height: 22px; }
 #empty-logo { display: block; width: 56px; height: 56px; margin: 0 auto 14px; }
 #empty .hint { margin-top: 6px; font-size: 12px; color: #555d70; }
@@ -31,17 +32,46 @@ button { cursor: pointer; padding: 0; }
 .message.user .message-text { max-width: 83%; padding: 10px 13px; border: 1px solid #3a518b; border-radius: 15px 15px 5px 15px; background-color: #293d70; color: #f2f5ff; }
 .message.system .message-text { color: #a4aec3; font-size: 12px; line-height: 18px; white-space: pre-wrap; }
 
-.reasoning { display: flex; flex-direction: column; align-items: flex-start; max-width: 100%; }
-.reasoning-toggle { display: flex; align-items: center; gap: 7px; height: 34px; border: 0; background: transparent; color: #b4bfd5; font-size: 12px; }
-.reasoning-toggle:hover, .reasoning-toggle:focus-visible, .reasoning-toggle[aria-expanded="true"] { color: #e2ebff; }
-.reasoning-toggle:focus-visible { outline: 2px solid #9bb7ff; outline-offset: 2px; }
-.reasoning-toggle .icon { width: 14px; height: 14px; flex: none; }
-.reasoning-toggle .chevron { width: 12px; height: 12px; }
-.reasoning-toggle[aria-expanded="true"] .chevron { transform: rotate(90deg); }
-.reasoning-toggle .spinner { animation: thinking-spin 1s linear infinite; }
-@keyframes thinking-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .reasoning-toggle .spinner { animation: none; } }
+.message-disclosure { display: flex; flex-direction: column; align-items: flex-start; max-width: 100%; }
+.disclosure-toggle { display: flex; align-items: center; gap: 7px; max-width: 100%; height: 34px; border: 0; background: transparent; color: #b4bfd5; font-size: 12px; }
+.disclosure-toggle:hover, .disclosure-toggle:focus-visible, .disclosure-toggle[aria-expanded="true"] { color: #e2ebff; }
+.disclosure-toggle:focus-visible { outline: 2px solid #9bb7ff; outline-offset: 2px; }
+.disclosure-toggle .icon { width: 14px; height: 14px; flex: none; }
+.disclosure-toggle .chevron { width: 12px; height: 12px; }
+.disclosure-toggle[aria-expanded="true"] .chevron { transform: rotate(90deg); }
+.disclosure-toggle .spinner { animation: disclosure-spin 1s linear infinite; }
+@keyframes disclosure-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .disclosure-toggle .spinner { animation: none; } }
 .reasoning-content { max-width: 100%; padding-bottom: 6px; color: #aab6cb; font-size: 13px; line-height: 20px; overflow-wrap: break-word; }
+.tool-activity { width: 100%; }
+.tool-activity .disclosure-toggle { height: 36px; }
+.tool-indicator { flex: none; width: 8px; height: 8px; margin: 0 3px; border-radius: 4px; background-color: #8895ad; }
+.tool-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-status { flex: none; color: #aab6cb; }
+.tool-activity[data-status="running"] .tool-status { color: #a8c3ff; }
+.tool-activity[data-status="complete"] .tool-status { color: #9cceb6; }
+.tool-activity[data-status="waiting"] .tool-status { color: #eac180; }
+.tool-activity[data-status="waiting"] .tool-indicator { background-color: #eac180; }
+.tool-activity[data-status="failed"] .tool-status, .tool-activity[data-status="denied"] .tool-status { color: #f3a4a0; }
+.tool-activity[data-status="failed"] .tool-indicator, .tool-activity[data-status="denied"] .tool-indicator { background-color: #f3a4a0; }
+.tool-output {
+  width: 100%;
+  max-height: 300px;
+  margin-bottom: 5px;
+  padding: 8px 10px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: #475775 transparent;
+  border: 1px solid #303d52;
+  border-radius: 9px;
+  background-color: #111721;
+  color: #c0cce0;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 .markdown p, .markdown ul, .markdown ol, .markdown pre, .markdown blockquote, .markdown hr, .markdown .table-scroll { margin: 0 0 10px; }
 .markdown h1, .markdown h2, .markdown h3, .markdown h4, .markdown h5, .markdown h6 { margin: 12px 0 6px; font-size: 1.06em; line-height: 1.35; }
@@ -74,6 +104,16 @@ button { cursor: pointer; padding: 0; }
 /* ---- composer ---- */
 #composer { padding: 10px 12px 14px; background-color: #0b0d12; }
 #composer-box { padding: 10px; border: 1px solid #232836; border-radius: 22px; background-color: #141821; box-shadow: 0 6px 20px rgba(0, 0, 0, .32); }
+.composer-confirmation { display: flex; flex-direction: column; gap: 9px; margin-bottom: 8px; padding: 10px; border: 1px solid #354769; border-radius: 14px; background-color: #1b2537; }
+#tool-approval-header { display: flex; align-items: center; gap: 9px; }
+#tool-approval-icon { display: flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; border-radius: 8px; background-color: #2b3e60; }
+#tool-approval-icon .icon { width: 16px; height: 16px; }
+.confirmation-title { color: #edf2ff; font-size: 14px; font-weight: 700; }
+.confirmation-detail { max-height: 92px; padding: 7px 9px; overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; white-space: pre-wrap; border: 1px solid #2b3952; border-radius: 8px; background-color: #131b2a; color: #c8d5eb; font-size: 13px; line-height: 19px; }
+.confirmation-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.confirmation-actions button { height: 36px; padding: 0 12px; font-size: 13px; }
+.confirmation-actions button:focus-visible { outline: 2px solid #9bb7ff; outline-offset: 2px; }
+.confirmation-actions .primary:hover { background-image: linear-gradient(135deg, #3672e1, #2b64d8); }
 #attachments { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 #attachments:empty { display: none; }
 .chip { display: flex; align-items: center; gap: 7px; max-width: 100%; padding: 5px 8px; border-radius: 11px; background-color: #1a1e28; border: 1px solid #272c3a; font-size: 12px; }
@@ -122,18 +162,22 @@ button { cursor: pointer; padding: 0; }
 #effort-label { flex: none; color: #929bb1; }
 button:disabled { opacity: .45; }
 
-/* ---- attachment menu ---- */
+/* ---- composer menus ---- */
 /* The scrim is a child of #app so it covers the whole window; the sheet is a
    child of the anchor so it follows the attachment button however tall the composer
    grows. Neither #app nor the anchor sets a numeric z-index, so both share the
    root stacking context and the sheet's 21 beats the scrim's 20. */
 .composer-scrim { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: 0; background-color: rgba(4, 6, 10, .45); z-index: 20; }
-#attach-anchor { position: relative; flex: none; width: 36px; }
-.composer-menu { position: absolute; bottom: 42px; width: 176px; padding: 6px; border: 1px solid #272c3a; border-radius: 16px; background-color: #161a23; box-shadow: 0 10px 28px rgba(0, 0, 0, .45); z-index: 21; }
-#attach-sheet { left: 0; }
+.composer-menu-anchor { position: relative; flex: none; width: 36px; }
+#attach .icon, #approval-trigger .icon { width: 16px; height: 16px; }
+#approval-trigger[aria-expanded="true"] { position: relative; z-index: 21; background-color: #232b3c; border-color: #303b51; }
+.composer-menu { position: absolute; left: 0; bottom: 42px; width: 176px; padding: 6px; border: 1px solid #272c3a; border-radius: 16px; background-color: #161a23; box-shadow: 0 10px 28px rgba(0, 0, 0, .45); z-index: 21; }
 .menu-item { display: flex; align-items: center; gap: 11px; width: 100%; height: 44px; padding: 0 12px; border: 0; border-radius: 11px; background-color: transparent; color: #e9ecf3; font-size: 15px; text-align: left; }
 .menu-item:hover { background-color: #212736; }
 .menu-item .icon { flex: none; }
+#approval-menu .icon { width: 16px; height: 16px; margin-left: auto; }
+#approval-allow-all > span { color: #e87922; }
+#approval-trigger:focus-visible, #approval-menu .menu-item:focus-visible { outline: 2px solid #749aff; outline-offset: -2px; }
 
 /* ---- model picker ---- */
 #model-picker { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 22; }
@@ -166,7 +210,7 @@ button:disabled { opacity: .45; }
 /* Scrolls but shows no bar: overflow-y keeps the content reachable while
    scrollbar-width: none drops both the gutter and the painted thumb. Touch
    panning and the wheel both still work. */
-#drawer-scroll, #history-scroll, #providers-page, #plugins-page, .settings-form-scroll { flex: 1 1 auto; min-height: 0; padding: 0 14px 14px; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+#drawer-scroll, #history-scroll, #providers-page, #plugins-page, #language-page, #about-page, .settings-form-scroll { flex: 1 1 auto; min-height: 0; padding: 0 14px 14px; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
 /* A <button> is required here: the engine only reports an element id for
    button/input/select/textarea, so a div could never start a drag. */
 #drawer-grab { display: flex; align-items: center; justify-content: center; width: 100%; height: 26px; flex: none; border: 0; background-color: transparent; }
@@ -193,7 +237,7 @@ button:disabled { opacity: .45; }
 .history-group-list { border-radius: 12px; overflow: hidden; background-color: #1a1e28; }
 .history-item { position: relative; width: 100%; height: 53px; overflow: hidden; border-bottom: 1px solid #2b3140; }
 .history-item:last-child { border-bottom-color: transparent; }
-.history-item.current { border-bottom-color: transparent; border-radius: 8px; }
+.history-item.current { border-bottom-color: transparent; }
 .history-open { position: relative; z-index: 1; display: flex; align-items: center; gap: 11px; width: 100%; height: 52px; padding: 0 0 0 12px; border: 0; border-radius: 0; background-color: #1a1e28; text-align: left; }
 .history-item.current .history-open { background-color: #232e46; }
 .history-open:hover { background-color: #222836; }
@@ -203,7 +247,7 @@ button:disabled { opacity: .45; }
 .history-title { color: #e9ecf3; font-size: 14px; font-weight: 700; line-height: 19px; }
 .history-preview { color: #a6afc4; font-size: 12px; line-height: 17px; }
 .history-time { flex: none; align-self: flex-start; min-width: 65px; padding: 8px 11px 0 0; color: #a6afc4; font-size: 11px; line-height: 14px; text-align: right; white-space: nowrap; }
-.history-delete { position: absolute; top: 0; right: 0; width: 76px; height: 52px; border: 0; border-radius: 0; background-color: #a5323c; color: #ffffff; }
+.history-delete { position: absolute; top: 0; right: 0; height: 52px; overflow: hidden; white-space: nowrap; border: 0; border-radius: 0; background-color: #a5323c; color: #ffffff; }
 .history-delete:hover, .history-delete:focus-visible { background-color: #be3c47; }
 .history-open:focus-visible, .history-delete:focus-visible { outline: 2px solid #749aff; outline-offset: -2px; }
 #history-empty, #history-status { padding: 20px 6px; text-align: center; color: #929bb1; font-size: 13px; }
@@ -251,7 +295,7 @@ button:disabled { opacity: .45; }
 .settings-form-section { margin-bottom: 16px; }
 .settings-form-section:last-child { margin-bottom: 0; }
 .settings-form-section h3 { margin: 0 0 8px; padding: 0 2px; color: #b9c2d5; font-size: 13px; font-weight: 600; line-height: 19px; }
-.protocol-options {
+.settings-tabs {
   display: flex;
   gap: 2px;
   padding: 3px;
@@ -260,12 +304,13 @@ button:disabled { opacity: .45; }
   border-radius: 26px;
   scrollbar-width: none;
 }
-.protocol-tab {
+.settings-tab {
   display: flex;
   align-items: center;
   justify-content: center;
   flex: 1 0 0px;
-  min-width: 76px;
+  gap: 6px;
+  min-width: 84px;
   min-height: 44px;
   padding: 0 6px;
   border: 1px solid transparent;
@@ -277,30 +322,15 @@ button:disabled { opacity: .45; }
   line-height: 18px;
   white-space: nowrap;
 }
-.protocol-tab:hover { background-color: #222836; }
-.protocol-tab[aria-pressed="true"] {
+.settings-tab .icon { width: 16px; height: 16px; flex: none; }
+.settings-tab > span { pointer-events: none; }
+.settings-tab:hover { background-color: #222836; }
+.settings-tab[aria-pressed="true"] {
   background-color: #293a59;
   border-color: #435780;
   color: #d8e4ff;
 }
-.protocol-option {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex: 0 0 auto;
-  gap: 6px;
-  min-height: 44px;
-  padding: 6px 10px 8px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background-color: #1a1e28;
-  color: #c5cbdb;
-  font-size: 13px;
-  text-align: left;
-  line-height: 18px;
-}
-.protocol-options, .settings-fields, .provider-model-panel { border: 1px solid #2b3140; background-color: #1a1e28; }
+.settings-tabs, .settings-fields, .provider-model-panel { border: 1px solid #2b3140; background-color: #1a1e28; }
 .settings-fields, .provider-model-panel { padding: 12px; border-radius: 18px; }
 .settings-fields .field { margin-bottom: 12px; }
 .settings-fields .field:last-child { margin-bottom: 0; }
@@ -323,6 +353,8 @@ button:disabled { opacity: .45; }
 .settings-form-status { max-height: 66px; margin-bottom: 8px; padding: 7px 10px; border-radius: 9px; background-color: #222836; color: #e0e5f1; font-size: 13px; line-height: 18px; overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; }
 .settings-form-actions { display: flex; gap: 10px; }
 .settings-form-actions button { height: 48px; border-radius: 12px; font-size: 15px; }
+#about-update-actions { margin-top: 12px; }
+#about-status { margin-top: 8px; }
 #cancel-provider { flex: 1; }
 #save-provider { flex: 2; }
 .settings-form button:focus-visible, #open-plugin-form:focus-visible { outline: 2px solid #9bb7ff; outline-offset: -3px; }
@@ -361,10 +393,6 @@ button:disabled { opacity: .45; }
 #plugin-list .detail { color: #a6afc4; }
 #plugin-list .plugin-error { color: #f3a4a0; font-size: 12px; overflow-wrap: anywhere; }
 #plugin-list button { height: 44px; min-width: 44px; flex: none; padding: 0 8px; }
-#plugin-types { align-items: stretch; }
-#plugin-types .protocol-option { min-height: 56px; gap: 8px; font-size: 14px; font-weight: 600; }
-.plugin-type-name { flex: 1; }
-.plugin-type-icon { flex: none; }
 .plugin-field-hint { margin: 0; color: #a6afc4; font-size: 12px; line-height: 18px; }
 #plugin-form .field input:placeholder-shown { font-size: 13px; }
 #save-plugin { width: 100%; }
@@ -398,11 +426,26 @@ button:disabled { opacity: .45; }
 #app[data-theme="light"] .message.system .message-text { color: #4b5c73; }
 #app[data-theme="light"] .attached img,
 #app[data-theme="light"] .attached .file { background-color: #eef2f8; border-color: #d8e0eb; color: #4b5c73; }
-#app[data-theme="light"] .reasoning-toggle, #app[data-theme="light"] .reasoning-content,
+#app[data-theme="light"] .disclosure-toggle, #app[data-theme="light"] .reasoning-content,
 #app[data-theme="light"] .markdown blockquote { color: #4b5c73; }
-#app[data-theme="light"] .reasoning-toggle:hover, #app[data-theme="light"] .reasoning-toggle:focus-visible,
-#app[data-theme="light"] .reasoning-toggle[aria-expanded="true"], #app[data-theme="light"] .markdown a,
+#app[data-theme="light"] .disclosure-toggle:hover, #app[data-theme="light"] .disclosure-toggle:focus-visible,
+#app[data-theme="light"] .disclosure-toggle[aria-expanded="true"], #app[data-theme="light"] .markdown a,
 #app[data-theme="light"] .markdown .task-marker { color: #1c55bb; }
+#app[data-theme="light"] .tool-status { color: #4b5c73; }
+#app[data-theme="light"] .tool-activity[data-status="running"] .tool-status { color: #1c55bb; }
+#app[data-theme="light"] .tool-activity[data-status="complete"] .tool-status { color: #23664c; }
+#app[data-theme="light"] .tool-activity[data-status="waiting"] .tool-status { color: #785219; }
+#app[data-theme="light"] .tool-activity[data-status="waiting"] .tool-indicator { background-color: #98702d; }
+#app[data-theme="light"] .tool-activity[data-status="failed"] .tool-status,
+#app[data-theme="light"] .tool-activity[data-status="denied"] .tool-status { color: #9d3538; }
+#app[data-theme="light"] .tool-activity[data-status="failed"] .tool-indicator,
+#app[data-theme="light"] .tool-activity[data-status="denied"] .tool-indicator { background-color: #9d3538; }
+#app[data-theme="light"] .tool-output { background-color: #f4f7fc; border-color: #d8e0eb; color: #334660; scrollbar-color: #9aa9bd transparent; }
+#app[data-theme="light"] .composer-confirmation { background-color: #eef4ff; border-color: #bdd0ef; }
+#app[data-theme="light"] #tool-approval-icon { background-color: #dce9ff; }
+#app[data-theme="light"] .confirmation-title { color: #173261; }
+#app[data-theme="light"] .confirmation-detail { background-color: #ffffff; border-color: #d5e0f1; color: #334660; }
+#app[data-theme="light"] .confirmation-actions button:focus-visible { outline-color: #346fe4; }
 #app[data-theme="light"] .markdown blockquote { border-color: #8fa5c4; }
 #app[data-theme="light"] .markdown hr { background-color: #bdccdf; }
 #app[data-theme="light"] .markdown code, #app[data-theme="light"] .markdown pre { background-color: #f1f5fb; color: #24497f; }
@@ -414,19 +457,20 @@ button:disabled { opacity: .45; }
 
 #app[data-theme="light"] .icon { filter: brightness(.30); }
 #app[data-theme="light"] #theme-icon, #app[data-theme="light"] #send .icon,
-#app[data-theme="light"] #stop .icon { filter: none; }
+#app[data-theme="light"] #stop .icon,
+#app[data-theme="light"] #approval-icon[src="icon://shield-orange"] { filter: none; }
 #app[data-theme="light"] .menu-item, #app[data-theme="light"] #model-close,
 #app[data-theme="light"] .picker-tool, #app[data-theme="light"] .chip .name,
 #app[data-theme="light"] .history-title, #app[data-theme="light"] .settings-name,
 #app[data-theme="light"] .settings-form-section h3, #app[data-theme="light"] .settings-fields .field span,
 #app[data-theme="light"] .provider-model, #app[data-theme="light"] .settings-form-status,
 #app[data-theme="light"] .entry .name { color: #24344c; }
+#app[data-theme="light"] #approval-allow-all > span { color: #a74400; }
 #app[data-theme="light"] .chip, #app[data-theme="light"] .history-group-list, #app[data-theme="light"] .history-open,
 #app[data-theme="light"] .settings-list, #app[data-theme="light"] .settings-fields, #app[data-theme="light"] .provider-model-panel,
-#app[data-theme="light"] .protocol-options,
+#app[data-theme="light"] .settings-tabs,
 #app[data-theme="light"] .provider-row, #app[data-theme="light"] .entry, #app[data-theme="light"] #open-plugin-form,
-#app[data-theme="light"] #plugin-list .entry button, #app[data-theme="light"] .ghost,
-#app[data-theme="light"] #plugin-types .protocol-option { background-color: #f2f5fa; border-color: #d8e0eb; color: #334660; }
+#app[data-theme="light"] #plugin-list .entry button, #app[data-theme="light"] .ghost { background-color: #f2f5fa; border-color: #d8e0eb; color: #334660; }
 #app[data-theme="light"] #model-search-box, #app[data-theme="light"] #history-search-box,
 #app[data-theme="light"] .field input, #app[data-theme="light"] .row input { background-color: #ffffff; border-color: #aebcd0; }
 #app[data-theme="light"] .field input:focus { border-color: #346fe4; }
@@ -443,14 +487,15 @@ button:disabled { opacity: .45; }
 #app[data-theme="light"] .ghost:hover, #app[data-theme="light"] #plugin-list .entry button:hover,
 #app[data-theme="light"] .settings-link:hover, #app[data-theme="light"] .settings-link:focus-visible,
 #app[data-theme="light"] .settings-link:active, #app[data-theme="light"] .settings-form-status,
-#app[data-theme="light"] #plugin-types .protocol-option:hover, #app[data-theme="light"] .protocol-tab:hover,
+#app[data-theme="light"] .settings-tab:hover,
 #app[data-theme="light"] #providers-list .provider-edit:hover,
 #app[data-theme="light"] #providers-list .provider-edit:focus-visible { background-color: #e5ecf6; border-color: #cbd7e7; }
 #app[data-theme="light"] .picker-tool[aria-expanded="true"], #app[data-theme="light"] .picker-option.selected,
-#app[data-theme="light"] #plugin-types .protocol-option[aria-pressed="true"], #app[data-theme="light"] #fetch-models,
+#app[data-theme="light"] #approval-trigger[aria-expanded="true"],
+#app[data-theme="light"] #fetch-models,
 #app[data-theme="light"] #open-plugin-form:hover { background-color: #e0ebff; border-color: #88a9ec; color: #194aab; }
-#app[data-theme="light"] .protocol-tab { color: #334660; }
-#app[data-theme="light"] .protocol-tab[aria-pressed="true"] { background-color: #e0ebff; border-color: #88a9ec; color: #194aab; }
+#app[data-theme="light"] .settings-tab { color: #334660; }
+#app[data-theme="light"] .settings-tab[aria-pressed="true"] { background-color: #e0ebff; border-color: #88a9ec; color: #194aab; }
 #app[data-theme="light"] .history-item.current .history-open, #app[data-theme="light"] .settings-icon-provider { background-color: #e0ebff; }
 #app[data-theme="light"] .history-item.current .history-open:hover, #app[data-theme="light"] #fetch-models:hover { background-color: #d4e3fc; }
 #app[data-theme="light"] #provider-model-count { color: #194aab; }
@@ -467,7 +512,7 @@ button:disabled { opacity: .45; }
 .composer-menu { animation: menu-in .18s cubic-bezier(.22, 1, .36, 1); transform-origin: left bottom; }
 #model-dialog { animation: dialog-in .22s cubic-bezier(.22, 1, .36, 1); }
 #drawer { animation: drawer-in .26s cubic-bezier(.22, 1, .36, 1); }
-#history-page, #drawer-scroll, #providers-page, #plugins-page, .settings-form { animation: drawer-page-in .2s ease-out; }
+#history-page, #drawer-scroll, #providers-page, #plugins-page, #language-page, #about-page, .settings-form { animation: drawer-page-in .2s ease-out; }
 
 @keyframes scrim-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes menu-in { from { transform: translateY(10px) scale(.98); opacity: 0; } to { transform: translateY(0) scale(1); opacity: 1; } }
@@ -477,7 +522,7 @@ button:disabled { opacity: .45; }
 
 @media (prefers-reduced-motion: reduce) {
   .composer-scrim, #settings-scrim, .composer-menu, #model-dialog, #drawer,
-  #history-page, #drawer-scroll, #providers-page, #plugins-page, .settings-form {
+  #history-page, #drawer-scroll, #providers-page, #plugins-page, #language-page, #about-page, .settings-form {
     animation: none;
   }
 }
@@ -486,28 +531,54 @@ button:disabled { opacity: .45; }
 <body>
 <div id="app" data-theme="dark">
   <div id="toolbar">
-    <button id="theme-toggle" type="button" aria-label="切换到亮色主题" title="切换到亮色主题"><img id="theme-icon" class="icon" src="icon://sun" alt=""></button>
+    <button id="theme-toggle" type="button"><img id="theme-icon" class="icon" src="icon://sun" alt=""></button>
   </div>
   <div id="messages">
     <div id="empty">
       <img id="empty-logo" src="icon://onecha" alt="Onecha">
-      <div>选择模型，输入消息开始对话。</div>
-      <div class="hint">在模型菜单中选择「配置自定义模型」</div>
+      <div id="empty-instruction"></div>
+      <div id="empty-hint" class="hint"></div>
     </div>
     <div id="transcript"></div>
   </div>
 
   <div id="composer">
     <div id="composer-box">
+      <section id="tool-approval" class="composer-confirmation" aria-labelledby="tool-approval-title" hidden>
+        <div id="tool-approval-header">
+          <span id="tool-approval-icon"><img class="icon" src="icon://shield-alert" alt=""></span>
+          <span id="tool-approval-title" class="confirmation-title"></span>
+        </div>
+        <div id="tool-detail" class="confirmation-detail"></div>
+        <div id="tool-approval-actions" class="confirmation-actions">
+          <button id="tool-deny" class="ghost" type="button"></button>
+          <button id="tool-allow" class="primary" type="button"></button>
+        </div>
+      </section>
+      <section id="retry-confirmation" class="composer-confirmation" aria-labelledby="retry-title" aria-describedby="retry-detail" hidden>
+        <div id="retry-title" class="confirmation-title"></div>
+        <div id="retry-detail" class="confirmation-detail"></div>
+        <div class="confirmation-actions">
+          <button id="retry-end" class="ghost" type="button"></button>
+          <button id="retry-continue" class="primary" type="button"></button>
+        </div>
+      </section>
       <div id="attachments"></div>
-      <textarea id="prompt" rows="1" placeholder="输入消息…"></textarea>
+      <textarea id="prompt" rows="1"></textarea>
       <div id="composer-tools">
-        <button id="open-history" aria-label="聊天历史" class="tool" type="button"><img class="icon" src="icon://menu" alt="聊天历史"></button>
-        <div id="attach-anchor">
-          <button id="attach" class="tool" type="button"><img class="icon" src="icon://paperclip" alt="添加附件"></button>
+        <button id="open-history" class="tool" type="button"><img class="icon" src="icon://menu" alt=""></button>
+        <div id="attach-anchor" class="composer-menu-anchor">
+          <button id="attach" class="tool" type="button"><img class="icon" src="icon://paperclip" alt=""></button>
           <div id="attach-sheet" class="composer-menu" hidden>
-            <button id="attach-image" class="menu-item" type="button"><img class="icon" src="icon://image" alt=""><span>图片</span></button>
-            <button id="attach-file" class="menu-item" type="button"><img class="icon" src="icon://file" alt=""><span>文件</span></button>
+            <button id="attach-image" class="menu-item" type="button"><img class="icon" src="icon://image" alt=""><span id="attach-image-label"></span></button>
+            <button id="attach-file" class="menu-item" type="button"><img class="icon" src="icon://file" alt=""><span id="attach-file-label"></span></button>
+          </div>
+        </div>
+        <div class="composer-menu-anchor">
+          <button id="approval-trigger" class="tool" type="button" aria-expanded="false" aria-controls="approval-menu"><img id="approval-icon" class="icon" src="icon://shield" alt=""></button>
+          <div id="approval-menu" class="composer-menu" role="group" hidden>
+            <button id="approval-ask" class="menu-item" type="button" aria-pressed="true"><span id="approval-ask-label"></span><img id="approval-ask-check" class="icon" src="icon://check" alt=""></button>
+            <button id="approval-allow-all" class="menu-item" type="button" aria-pressed="false"><span id="approval-allow-all-label"></span><img id="approval-allow-all-check" class="icon" src="icon://check" alt="" hidden></button>
           </div>
         </div>
         <button id="model-trigger" class="tool picker-tool" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="model-picker">
@@ -515,69 +586,70 @@ button:disabled { opacity: .45; }
           <span id="effort-label" class="picker-label" hidden></span>
         </button>
         <div class="spacer"></div>
-        <button id="send" type="button" hidden><img class="icon" src="icon://send" alt="发送"></button>
-        <button id="stop" type="button" hidden><img class="icon" src="icon://stop" alt="停止"></button>
+        <button id="send" type="button" hidden><img class="icon" src="icon://send" alt=""></button>
+        <button id="stop" type="button" hidden><img class="icon" src="icon://stop" alt=""></button>
       </div>
     </div>
   </div>
 
-  <button id="attach-scrim" class="composer-scrim" aria-label="关闭附件菜单" type="button" hidden></button>
+  <button id="attach-scrim" class="composer-scrim" type="button" hidden></button>
+  <button id="approval-scrim" class="composer-scrim" type="button" hidden></button>
   <div id="model-picker" hidden>
-    <button id="model-scrim" class="composer-scrim" aria-label="关闭模型选择" type="button"></button>
+    <button id="model-scrim" class="composer-scrim" type="button"></button>
     <div id="model-dialog" role="dialog" aria-modal="true" aria-labelledby="model-title">
-      <div id="model-head"><h2 id="model-title">选择模型</h2><button id="model-close" class="tool" aria-label="关闭" type="button">×</button></div>
-      <div id="model-search-box"><img class="icon" src="icon://search" alt=""><input id="model-search" aria-label="搜索模型" placeholder="搜索模型…"></div>
-      <div id="model-results"><div id="model-list"></div><div id="model-empty" hidden>未找到匹配的模型</div></div>
-      <button id="pick-model-custom" class="ghost" type="button">配置自定义模型</button>
+      <div id="model-head"><h2 id="model-title"></h2><button id="model-close" class="tool" type="button">×</button></div>
+      <div id="model-search-box"><img class="icon" src="icon://search" alt=""><input id="model-search"></div>
+      <div id="model-results"><div id="model-list"></div><div id="model-empty" hidden></div></div>
+      <button id="pick-model-custom" class="ghost" type="button"></button>
       <p id="effort-model" class="picker-label" hidden></p>
       <div id="model-efforts" hidden></div>
     </div>
   </div>
 
   <div id="panel" hidden>
-    <button id="settings-scrim" aria-label="关闭面板" type="button"></button>
-    <div id="drawer" role="dialog" aria-modal="true" aria-label="聊天历史">
-      <button id="drawer-grab" aria-label="下拉关闭面板" type="button"><span id="drawer-bar"></span></button>
+    <button id="settings-scrim" type="button"></button>
+    <div id="drawer" role="dialog" aria-modal="true">
+      <button id="drawer-grab" type="button"><span id="drawer-bar"></span></button>
       <div id="history-page">
         <div id="history-head">
-          <h2>聊天历史</h2>
-          <button id="new-chat" class="drawer-icon-button" type="button" aria-label="新建聊天"><img class="icon" src="icon://plus" alt=""></button>
+          <h2 id="history-heading"></h2>
+          <button id="new-chat" class="drawer-icon-button" type="button"><img class="icon" src="icon://plus" alt=""></button>
         </div>
         <div id="history-search-box">
           <img class="icon" src="icon://search" alt="">
-          <input id="history-search" type="text" aria-label="搜索历史记录" placeholder="搜索历史记录">
+          <input id="history-search" type="text">
         </div>
         <div id="history-scroll">
           <div id="history-list">
             <section id="history-today" class="history-group" aria-labelledby="history-today-heading" hidden>
-              <h3 id="history-today-heading" class="history-group-heading"><img class="icon" src="icon://history-clock" alt="">今天</h3>
+              <h3 id="history-today-heading" class="history-group-heading"><img class="icon" src="icon://history-clock" alt=""><span id="history-today-label"></span></h3>
               <div id="history-today-list" class="history-group-list"></div>
             </section>
             <section id="history-yesterday" class="history-group" aria-labelledby="history-yesterday-heading" hidden>
-              <h3 id="history-yesterday-heading" class="history-group-heading"><img class="icon" src="icon://history-calendar" alt="">昨天</h3>
+              <h3 id="history-yesterday-heading" class="history-group-heading"><img class="icon" src="icon://history-calendar" alt=""><span id="history-yesterday-label"></span></h3>
               <div id="history-yesterday-list" class="history-group-list"></div>
             </section>
             <section id="history-earlier" class="history-group" aria-labelledby="history-earlier-heading" hidden>
-              <h3 id="history-earlier-heading" class="history-group-heading"><img class="icon" src="icon://history-layers" alt="">更早</h3>
+              <h3 id="history-earlier-heading" class="history-group-heading"><img class="icon" src="icon://history-layers" alt=""><span id="history-earlier-label"></span></h3>
               <div id="history-earlier-list" class="history-group-list"></div>
             </section>
           </div>
-          <div id="history-empty" role="status">暂无聊天记录</div>
+          <div id="history-empty" role="status"></div>
           <div id="history-status" role="status" hidden></div>
         </div>
-        <div id="history-footer"><button id="open-settings" class="ghost" type="button">设置</button></div>
+        <div id="history-footer"><button id="open-settings" class="ghost" type="button"></button></div>
       </div>
       <div id="drawer-scroll" hidden>
         <div id="drawer-head">
-          <button id="back-history" class="drawer-icon-button" type="button" aria-label="返回聊天历史"><img class="icon" src="icon://arrow-left" alt=""></button>
-          <h2>设置</h2>
+          <button id="back-history" class="drawer-icon-button" type="button"><img class="icon" src="icon://arrow-left" alt=""></button>
+          <h2 id="settings-heading"></h2>
         </div>
         <div class="settings-list">
           <button id="open-providers" class="settings-link" type="button" aria-controls="providers-page" aria-labelledby="settings-provider-name" aria-describedby="settings-provider-detail">
             <span class="settings-icon settings-icon-provider"><img class="icon" src="icon://server" alt=""></span>
             <span class="settings-copy">
-              <span id="settings-provider-name" class="settings-name">供应商</span>
-              <span id="settings-provider-detail" class="settings-detail">模型与 API 密钥</span>
+              <span id="settings-provider-name" class="settings-name"></span>
+              <span id="settings-provider-detail" class="settings-detail"></span>
             </span>
             <img class="icon settings-chevron" src="icon://chevron-right" alt="">
           </button>
@@ -585,91 +657,145 @@ button:disabled { opacity: .45; }
             <span class="settings-divider" aria-hidden="true"></span>
             <span class="settings-icon settings-icon-plugin"><img class="icon" src="icon://puzzle" alt=""></span>
             <span class="settings-copy">
-              <span id="settings-plugin-name" class="settings-name">插件</span>
-              <span id="settings-plugin-detail" class="settings-detail">安装与管理扩展</span>
+              <span id="settings-plugin-name" class="settings-name"></span>
+              <span id="settings-plugin-detail" class="settings-detail"></span>
             </span>
+            <img class="icon settings-chevron" src="icon://chevron-right" alt="">
+          </button>
+          <button id="open-language" class="settings-link" type="button" aria-controls="language-page" aria-labelledby="settings-language-name" aria-describedby="settings-language-current">
+            <span class="settings-divider" aria-hidden="true"></span>
+            <span class="settings-icon settings-icon-provider"><img class="icon" src="icon://language" alt=""></span>
+            <span class="settings-copy">
+              <span id="settings-language-name" class="settings-name"></span>
+              <span id="settings-language-current" class="settings-detail"></span>
+            </span>
+            <img class="icon settings-chevron" src="icon://chevron-right" alt="">
+          </button>
+          <button id="open-about" class="settings-link" type="button" aria-controls="about-page" aria-labelledby="settings-about-name">
+            <span class="settings-divider" aria-hidden="true"></span>
+            <span class="settings-icon settings-icon-provider"><img class="icon" src="icon://onecha" alt=""></span>
+            <span id="settings-about-name" class="settings-name settings-copy"></span>
             <img class="icon settings-chevron" src="icon://chevron-right" alt="">
           </button>
         </div>
         <div id="settings-status" role="status"></div>
       </div>
+      <div id="about-page" hidden>
+        <div class="drawer-heading">
+          <button id="back-about-settings" class="drawer-icon-button" type="button"><img class="icon" src="icon://arrow-left" alt=""></button>
+          <h2 id="about-heading"></h2>
+        </div>
+        <div class="settings-fields">
+          <div class="settings-name">Onecha</div>
+          <div id="about-version" class="settings-detail"></div>
+          <div id="about-update-actions" class="settings-form-actions">
+            <button id="check-update" class="ghost" type="button"></button>
+            <button id="install-update" class="primary" type="button" hidden></button>
+          </div>
+          <div id="about-status" class="settings-form-status" role="status" hidden></div>
+        </div>
+      </div>
+      <div id="language-page" hidden>
+        <div class="drawer-heading">
+          <button id="back-language-settings" class="drawer-icon-button" type="button"><img class="icon" src="icon://arrow-left" alt=""></button>
+          <h2 id="language-heading"></h2>
+        </div>
+        <div class="settings-list" role="group" aria-labelledby="language-heading">
+          <button id="language-zh-CN" class="settings-link" type="button" aria-pressed="false">
+            <span id="language-zh-CN-name" class="settings-name settings-copy" lang="zh-CN"></span>
+            <img id="language-zh-CN-check" class="icon" src="icon://check" alt="" hidden>
+          </button>
+          <button id="language-en" class="settings-link" type="button" aria-pressed="false">
+            <span class="settings-divider" aria-hidden="true"></span>
+            <span id="language-en-name" class="settings-name settings-copy" lang="en"></span>
+            <img id="language-en-check" class="icon" src="icon://check" alt="" hidden>
+          </button>
+        </div>
+        <div id="language-status" class="settings-form-status" role="status" hidden></div>
+      </div>
       <div id="providers-page" hidden>
         <div class="drawer-heading">
-          <button id="back-settings" class="drawer-icon-button" type="button" aria-label="返回设置"><img class="icon" src="icon://arrow-left" alt=""></button>
-          <h2>供应商</h2>
-          <button id="open-provider-form" class="drawer-icon-button" type="button" aria-label="添加供应商" aria-controls="provider-form"><img class="icon" src="icon://plus" alt=""></button>
+          <button id="back-settings" class="drawer-icon-button" type="button"><img class="icon" src="icon://arrow-left" alt=""></button>
+          <h2 id="providers-heading"></h2>
+          <button id="open-provider-form" class="drawer-icon-button" type="button" aria-controls="provider-form"><img class="icon" src="icon://plus" alt=""></button>
         </div>
         <div id="providers-list"></div>
-        <div id="providers-empty">暂无供应商</div>
+        <div id="providers-empty"></div>
         <div id="providers-status" role="status"></div>
       </div>
       <div id="plugins-page" hidden>
         <div class="drawer-heading">
-          <button id="back-plugin-settings" class="drawer-icon-button" type="button" aria-label="返回设置"><img class="icon" src="icon://arrow-left" alt=""></button>
-          <h2>插件</h2>
-          <button id="open-plugin-form" class="drawer-icon-button" type="button" aria-label="添加插件" aria-controls="plugin-form"><img class="icon" src="icon://plus" alt=""></button>
+          <button id="back-plugin-settings" class="drawer-icon-button" type="button"><img class="icon" src="icon://arrow-left" alt=""></button>
+          <h2 id="plugins-heading"></h2>
+          <button id="open-plugin-form" class="drawer-icon-button" type="button" aria-controls="plugin-form"><img class="icon" src="icon://plus" alt=""></button>
         </div>
-        <div id="plugin-list" role="list" aria-label="已添加的插件"></div>
-        <div id="plugins-empty">暂无插件</div>
+        <div id="plugin-list" role="list"></div>
+        <div id="plugins-empty"></div>
         <div id="plugin-status" role="status" hidden></div>
       </div>
       <div id="plugin-form" class="settings-form" hidden>
         <div class="drawer-heading">
-          <button id="back-plugins" class="drawer-icon-button" type="button" aria-label="返回插件"><img class="icon" src="icon://arrow-left" alt=""></button>
-          <h2>添加插件</h2>
+          <button id="back-plugins" class="drawer-icon-button" type="button"><img class="icon" src="icon://arrow-left" alt=""></button>
+          <h2 id="plugin-form-heading"></h2>
         </div>
         <div id="plugin-form-scroll" class="settings-form-scroll">
           <section class="settings-form-section">
-            <h3 id="plugin-type-label">插件类型</h3>
-            <div id="plugin-types" class="row" role="group" aria-labelledby="plugin-type-label">
-              <button id="plugin-type-mcp" class="protocol-option" type="button" aria-pressed="true">
-                <img class="icon plugin-type-icon" src="icon://cable" alt=""><span class="plugin-type-name">MCP</span><img class="icon protocol-check" src="icon://check" alt="">
+            <h3 id="plugin-type-label"></h3>
+            <div id="plugin-types" class="settings-tabs" role="group" aria-labelledby="plugin-type-label">
+              <button id="plugin-type-mcp" class="settings-tab" type="button" aria-pressed="true">
+                <img class="icon" src="icon://cable" alt=""><span>MCP</span>
               </button>
-              <button id="plugin-type-package" class="protocol-option" type="button" aria-pressed="false">
-                <img class="icon plugin-type-icon" src="icon://puzzle" alt=""><span class="plugin-type-name">插件包</span><img class="icon protocol-check" src="icon://check" alt="">
+              <button id="plugin-type-package" class="settings-tab" type="button" aria-pressed="false">
+                <img class="icon" src="icon://puzzle" alt=""><span id="plugin-package-label"></span>
               </button>
             </div>
           </section>
           <section id="plugin-mcp-fields" class="settings-form-section">
-            <h3>连接信息</h3>
+            <h3 id="plugin-connection-heading"></h3>
             <div class="settings-fields">
-              <label class="field"><span>插件名称</span><input id="mcp-name" placeholder="例如 天气查询"></label>
-              <label class="field"><span>服务地址</span><input id="mcp-url" inputmode="url" aria-describedby="plugin-mcp-hint" placeholder="https://example.com/mcp"></label>
-              <p id="plugin-mcp-hint" class="plugin-field-hint">使用 Streamable HTTP 地址。</p>
+              <label class="field"><span id="mcp-name-label"></span><input id="mcp-name"></label>
+              <label class="field"><span id="mcp-url-label"></span><input id="mcp-url" inputmode="url" aria-describedby="plugin-mcp-hint" placeholder="https://example.com/mcp"></label>
+              <p id="plugin-mcp-hint" class="plugin-field-hint"></p>
             </div>
           </section>
           <section id="plugin-package-fields" class="settings-form-section" hidden>
             <div class="settings-fields">
-              <label class="field"><span>插件包地址</span><input id="plugin-url" inputmode="url" aria-describedby="plugin-package-hint" placeholder="https://example.com/plugin.zip"></label>
-              <p id="plugin-package-hint" class="plugin-field-hint">.zip 文件须包含 manifest.json。</p>
+              <label class="field"><span id="plugin-url-label"></span><input id="plugin-url" inputmode="url" aria-describedby="plugin-package-hint" placeholder="https://example.com/plugin.zip"></label>
+              <p id="plugin-package-hint" class="plugin-field-hint"></p>
             </div>
           </section>
         </div>
         <div id="plugin-footer" class="settings-form-footer">
           <div id="plugin-form-status" class="settings-form-status" role="status" hidden></div>
           <div class="settings-form-actions">
-            <button id="save-plugin" class="primary" type="button">添加并启动</button>
+            <button id="save-plugin" class="primary" type="button"></button>
           </div>
         </div>
       </div>
       <div id="provider-form" class="settings-form" hidden>
         <div class="drawer-heading">
           <span class="settings-icon settings-icon-provider"><img class="icon" src="icon://server" alt=""></span>
-          <h2 id="provider-title">配置自定义模型</h2>
+          <h2 id="provider-title"></h2>
         </div>
         <div id="provider-form-scroll" class="settings-form-scroll">
           <section class="settings-form-section">
-            <h3 id="protocol-label">接口协议</h3>
-            <div class="protocol-options" role="group" aria-labelledby="protocol-label">
-              <button id="protocol-openai" class="protocol-tab" type="button" aria-pressed="true">OpenAI</button>
-              <button id="protocol-claude" class="protocol-tab" type="button" aria-pressed="false">Claude</button>
-              <button id="protocol-gemini" class="protocol-tab" type="button" aria-pressed="false">Gemini</button>
+            <h3 id="protocol-label"></h3>
+            <div class="settings-tabs" role="group" aria-labelledby="protocol-label">
+              <button id="protocol-openai" class="settings-tab" type="button" aria-pressed="true">
+                <img class="icon" src="icon://openai" alt=""><span>OpenAI</span>
+              </button>
+              <button id="protocol-claude" class="settings-tab" type="button" aria-pressed="false">
+                <img class="icon" src="icon://claude" alt=""><span>Claude</span>
+              </button>
+              <button id="protocol-gemini" class="settings-tab" type="button" aria-pressed="false">
+                <img class="icon" src="icon://gemini" alt=""><span>Gemini</span>
+              </button>
             </div>
           </section>
           <section class="settings-form-section">
-            <h3>连接信息</h3>
+            <h3 id="provider-connection-heading"></h3>
             <div class="settings-fields">
-              <label class="field"><span>供应商名称</span><input id="provider-name" aria-label="供应商名称" placeholder="例如 内部模型服务"></label>
+              <label class="field"><span id="provider-name-label"></span><input id="provider-name"></label>
               <label class="field"><span>API URL</span><input id="base-url" aria-label="API URL" placeholder="https://api.openai.com/v1"></label>
               <label class="field"><span>API Key</span><input id="api-key" type="password" aria-label="API Key"></label>
               <button id="provider-response" class="provider-switch" type="button" role="switch" aria-checked="false">
@@ -678,12 +804,12 @@ button:disabled { opacity: .45; }
             </div>
           </section>
           <section class="settings-form-section">
-            <h3>模型列表</h3>
+            <h3 id="provider-models-heading"></h3>
             <div class="provider-model-panel">
               <div class="provider-model-head">
-                <span id="provider-model-hint">获取模型后即可保存</span>
+                <span id="provider-model-hint"></span>
                 <span id="provider-model-count" role="status" hidden></span>
-                <button id="fetch-models" class="ghost" type="button">获取模型</button>
+                <button id="fetch-models" class="ghost" type="button"></button>
               </div>
               <div id="provider-models" hidden><div id="provider-model-list"></div></div>
             </div>
@@ -692,8 +818,8 @@ button:disabled { opacity: .45; }
         <div id="provider-footer" class="settings-form-footer">
           <div id="provider-status" class="settings-form-status" role="status" hidden></div>
           <div class="settings-form-actions">
-            <button id="cancel-provider" class="ghost" type="button">取消</button>
-            <button id="save-provider" class="primary" type="button">保存</button>
+            <button id="cancel-provider" class="ghost" type="button"></button>
+            <button id="save-provider" class="primary" type="button"></button>
           </div>
         </div>
       </div>
@@ -712,20 +838,31 @@ button:disabled { opacity: .45; }
     </span>
     <span id="history-time" class="history-time"></span>
   </button>
-  <button id="history-delete" class="history-delete" type="button" hidden>删除</button>
+  <button id="history-delete" class="history-delete" type="button" hidden></button>
 </div>
 <div id="tpl-message" class="message" hidden>
   <div id="msg-files" class="attached" hidden></div>
-  <div id="msg-reasoning" class="reasoning" hidden>
-    <button id="reasoning-toggle" class="reasoning-toggle" type="button" aria-expanded="false">
-      <img id="reasoning-spinner" class="icon spinner" src="icon://loader-circle" alt="" hidden>
-      <img id="reasoning-check" class="icon" src="icon://check" alt="" hidden>
-      <span id="reasoning-label"></span>
-      <img class="icon chevron" src="icon://chevron-right" alt="">
-    </button>
-    <div id="reasoning-content" class="reasoning-content markdown" hidden></div>
-  </div>
-  <div id="msg-text" class="message-text" hidden></div>
+</div>
+<div id="tpl-message-text" class="message-text" hidden></div>
+<div id="tpl-reasoning" class="message-disclosure" hidden>
+  <button id="reasoning-toggle" class="disclosure-toggle" type="button" aria-expanded="false">
+    <img id="reasoning-spinner" class="icon spinner" src="icon://loader-circle" alt="" hidden>
+    <img id="reasoning-check" class="icon" src="icon://check" alt="" hidden>
+    <span id="reasoning-label"></span>
+    <img class="icon chevron" src="icon://chevron-right" alt="">
+  </button>
+  <div id="reasoning-content" class="reasoning-content markdown" hidden></div>
+</div>
+<div id="tpl-tool-activity" class="message-disclosure tool-activity" hidden>
+  <button id="tool-toggle" class="disclosure-toggle" type="button" aria-expanded="false">
+    <img id="tool-spinner" class="icon spinner" src="icon://loader-circle" alt="" hidden>
+    <img id="tool-check" class="icon" src="icon://check" alt="" hidden>
+    <span id="tool-indicator" class="tool-indicator" aria-hidden="true" hidden></span>
+    <span id="tool-name" class="tool-name"></span>
+    <span id="tool-status" class="tool-status"></span>
+    <img class="icon chevron" src="icon://chevron-right" alt="">
+  </button>
+  <div id="tool-output" class="tool-output" hidden></div>
 </div>
 <div id="tpl-markdown" hidden>
   <div id="md-body" class="markdown-body"></div>
@@ -748,7 +885,7 @@ button:disabled { opacity: .45; }
 </div>
 <div id="tpl-provider-model" class="provider-model" hidden></div>
 <div id="tpl-provider" class="entry" hidden>
-  <button id="entry-delete" class="provider-delete" type="button" hidden>删除</button>
+  <button id="entry-delete" class="provider-delete" type="button" hidden></button>
   <div id="entry-row" class="provider-row">
     <button id="entry-edit" class="provider-edit" type="button">
       <span id="entry-name" class="name"></span>
@@ -766,9 +903,9 @@ button:disabled { opacity: .45; }
     <div id="entry-address" class="detail" hidden></div>
     <div id="entry-error" class="plugin-error" hidden></div>
   </div>
-  <button id="entry-refresh" type="button" hidden>刷新</button>
-  <button id="entry-toggle" class="toggle" type="button">停用</button>
-  <button id="entry-delete" class="delete" type="button">卸载</button>
+  <button id="entry-refresh" type="button" hidden></button>
+  <button id="entry-toggle" class="toggle" type="button"></button>
+  <button id="entry-delete" class="delete" type="button"></button>
 </div>
 </body>
 </html>

@@ -173,17 +173,17 @@ func readGeminiStream(reader *sseReader, onDelta func(string, string)) (chatMess
 			return chatMessage{}, err
 		}
 		if !ok {
-			return chatMessage{}, fmt.Errorf("Gemini 流式响应提前结束")
+			return chatMessage{}, appError("error.geminiStreamEnded")
 		}
 		var chunk geminiStreamChunk
 		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
-			return chatMessage{}, fmt.Errorf("无法解析 Gemini 流式响应：%w", err)
+			return chatMessage{}, appError("error.geminiDecode", err)
 		}
 		if chunk.Error != nil {
 			return chatMessage{}, fmt.Errorf("Gemini：%s", chunk.Error.Message)
 		}
 		if reason := chunk.PromptFeedback.BlockReason; reason != "" && reason != "BLOCK_REASON_UNSPECIFIED" {
-			return chatMessage{}, fmt.Errorf("Gemini 拒绝了请求（%s）%s", reason, chunk.PromptFeedback.BlockReasonMessage)
+			return chatMessage{}, appError("error.geminiRefused", reason, chunk.PromptFeedback.BlockReasonMessage)
 		}
 		for _, candidate := range chunk.Candidates {
 			if candidate.Index != 0 {
@@ -199,7 +199,7 @@ func readGeminiStream(reader *sseReader, onDelta func(string, string)) (chatMess
 				}
 				if call := part.FunctionCall; call != nil {
 					if call.Name == "" {
-						return chatMessage{}, fmt.Errorf("Gemini 工具调用缺少名称")
+						return chatMessage{}, appError("error.geminiToolName")
 					}
 					arguments := "{}"
 					if len(call.Args) > 0 {
@@ -219,7 +219,7 @@ func readGeminiStream(reader *sseReader, onDelta func(string, string)) (chatMess
 				answer.ToolCalls = nil
 				return answer, nil
 			default:
-				return chatMessage{}, fmt.Errorf("Gemini 停止了生成（%s）", candidate.FinishReason)
+				return chatMessage{}, appError("error.geminiStopped", candidate.FinishReason)
 			}
 		}
 	}

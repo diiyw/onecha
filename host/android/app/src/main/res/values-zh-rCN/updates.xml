@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_permission_required">允许 Onecha 安装应用，即可继续更新。</string>
+</resources>

@@ -160,11 +160,11 @@ func readClaudeStream(reader *sseReader, onDelta func(string, string)) (chatMess
 			return chatMessage{}, err
 		}
 		if !ok {
-			return chatMessage{}, fmt.Errorf("Claude 流式响应提前结束")
+			return chatMessage{}, appError("error.claudeStreamEnded")
 		}
 		var event claudeStreamEvent
 		if err := json.Unmarshal([]byte(data), &event); err != nil {
-			return chatMessage{}, fmt.Errorf("无法解析 Claude 流式响应：%w", err)
+			return chatMessage{}, appError("error.claudeDecode", err)
 		}
 		if event.Error != nil {
 			return chatMessage{}, fmt.Errorf("Claude：%s", event.Error.Message)
@@ -183,7 +183,7 @@ func readClaudeStream(reader *sseReader, onDelta func(string, string)) (chatMess
 		case "content_block_delta":
 			entry := blocks[event.Index]
 			if entry == nil {
-				return chatMessage{}, fmt.Errorf("Claude 内容块缺失：%d", event.Index)
+				return chatMessage{}, appError("error.claudeMissingBlock", event.Index)
 			}
 			switch event.Delta.Type {
 			case "text_delta":
@@ -203,7 +203,7 @@ func readClaudeStream(reader *sseReader, onDelta func(string, string)) (chatMess
 			}
 		case "message_stop":
 			if stopReason == "refusal" {
-				return chatMessage{}, fmt.Errorf("Claude 拒绝继续生成")
+				return chatMessage{}, appError("error.claudeRefused")
 			}
 			answer := chatMessage{Role: "assistant"}
 			if stopReason == "max_tokens" {
@@ -218,7 +218,7 @@ func readClaudeStream(reader *sseReader, onDelta func(string, string)) (chatMess
 						block.Input = json.RawMessage(entry.input.String())
 					}
 					if block.ID == "" || block.Name == "" || !json.Valid(block.Input) {
-						return chatMessage{}, fmt.Errorf("Claude 工具调用不完整")
+						return chatMessage{}, appError("error.claudeToolIncomplete")
 					}
 					answer.ToolCalls = append(answer.ToolCalls, newChatCall(block.ID, block.Name, string(block.Input)))
 				case "text":

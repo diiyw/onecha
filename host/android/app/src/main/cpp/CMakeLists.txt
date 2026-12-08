@@ -9,6 +9,14 @@ set_target_properties(onix PROPERTIES
 
 add_library(onixbridge SHARED onixbridge.c onecha_host.c)
 
+include(hdiffpatch.cmake)
+target_sources(onixbridge PRIVATE
+    onecha_patch.c
+    ${hdiffpatch_SOURCE_DIR}/file_for_patch.c
+    ${hdiffpatch_SOURCE_DIR}/libHDiffPatch/HPatch/patch.c
+)
+target_include_directories(onixbridge PRIVATE ${hdiffpatch_SOURCE_DIR})
+
 find_library(android-lib android)
 find_library(log-lib log)
 find_library(vulkan-lib vulkan)
@@ -19,6 +27,7 @@ target_link_libraries(
     onix
     ${android-lib}
     ${log-lib}
+    z
 	${vulkan-lib}
     ${opensles-lib}
 )

@@ -14,6 +14,7 @@ const (
 	pickerClosed composerPicker = iota
 	pickerModels
 	pickerModelEffort
+	pickerToolApproval
 )
 
 var knownModels = map[providerProtocol][]string{
@@ -23,12 +24,7 @@ var knownModels = map[providerProtocol][]string{
 	protocolGemini:          {"gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-hydrogen"},
 }
 
-var effortOptions = []struct{ value, label string }{
-	{"minimal", "最少"},
-	{"low", "低"},
-	{"medium", "中"},
-	{"high", "高"},
-}
+var effortOptions = []string{"minimal", "low", "medium", "high"}
 
 func (m *Mod) supportsEffort() bool {
 	channel := m.settings.activeProvider()
@@ -58,11 +54,15 @@ func (m *Mod) setPicker(picker composerPicker) {
 	m.picker = picker
 	models := picker == pickerModels
 	modelEffort := picker == pickerModelEffort
-	dialog := picker != pickerClosed
-	if dialog {
+	dialog := models || modelEffort
+	approval := picker == pickerToolApproval
+	if picker != pickerClosed {
 		m.setAttachMenu(false)
 	}
 
+	m.node("approval-trigger").SetAttribute("aria-expanded", strconv.FormatBool(approval))
+	m.node("approval-menu").SetHidden(!approval)
+	m.node("approval-scrim").SetHidden(!approval)
 	m.node("model-trigger").SetAttribute("aria-expanded", strconv.FormatBool(dialog))
 	m.node("model-picker").SetHidden(!dialog)
 	m.node("model-search-box").SetHidden(!models)
@@ -73,10 +73,10 @@ func (m *Mod) setPicker(picker composerPicker) {
 
 	switch picker {
 	case pickerModels:
-		m.node("model-title").SetText("选择模型")
+		m.node("model-title").SetText(m.tr("model.choose"))
 		m.renderModelList("")
 	case pickerModelEffort:
-		m.node("model-title").SetText("思考强度")
+		m.node("model-title").SetText(m.tr("model.effort"))
 		m.node("effort-model").SetText(m.settings.activeProvider().Model)
 		m.renderEffortList()
 	}
@@ -86,16 +86,16 @@ func (m *Mod) renderPickerLabels() {
 	channel := m.settings.activeProvider()
 	model := channel.Model
 	if model == "" {
-		model = "模型"
+		model = m.tr("model.default")
 	}
 	m.node("model-label").SetText(model)
 
-	buttonLabel := "选择模型 · " + model
+	buttonLabel := m.tr("model.trigger", model)
 	label := ""
 	for _, effort := range effortOptions {
-		if effort.value == channel.Effort && m.supportsEffort() {
-			label = effort.label
-			buttonLabel += " · 思考强度 " + label
+		if effort == channel.Effort && m.supportsEffort() {
+			label = m.tr("model.effort." + effort)
+			buttonLabel += " · " + m.tr("model.effortDetail", label)
 			break
 		}
 	}
@@ -131,9 +131,9 @@ func (m *Mod) renderModelList(query string) {
 	}
 	m.node("model-empty").SetHidden(len(m.modelChoices) != 0)
 	if query == "" {
-		m.node("model-empty").SetText("暂无可用模型")
+		m.node("model-empty").SetText(m.tr("model.none"))
 	} else {
-		m.node("model-empty").SetText("未找到匹配的模型")
+		m.node("model-empty").SetText(m.tr("model.noMatches"))
 	}
 }
 
@@ -142,7 +142,7 @@ func (m *Mod) renderEffortList() {
 	list.Clear()
 	channel := m.settings.activeProvider()
 	for _, effort := range effortOptions {
-		m.appendPickerOption(list, "model-effort-"+effort.value, effort.label, effort.value == channel.Effort)
+		m.appendPickerOption(list, "model-effort-"+effort, m.tr("model.effort."+effort), effort == channel.Effort)
 	}
 }
 
@@ -199,7 +199,7 @@ func (m *Mod) savePickerSelection(channel providerChannel) bool {
 	settings.Channels[index] = channel
 	settings.ActiveChannel = channel.ID
 	if err := m.store.save(settings); err != nil {
-		m.appendSystem("无法保存模型设置：" + err.Error())
+		m.appendSystem(m.tr("model.saveFailed", err))
 		m.setPicker(pickerClosed)
 		return false
 	}

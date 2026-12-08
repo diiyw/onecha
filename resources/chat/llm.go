@@ -25,21 +25,78 @@ type attachment struct {
 
 // message is one conversation turn.
 type message struct {
-	Role      string
-	Text      string
-	Reasoning string
-	Files     []attachment
-	Pending   bool
-	Error     string
+	Role     string
+	Resource bool // A local command result in older chat histories.
+	Text     string
+	Parts    []messagePart
+	Files    []attachment
+	Error    string
 }
 
-// tool is one MCP tool offered to the model.
+type messagePart struct {
+	kind     string
+	text     string
+	tool     toolActivity
+	thinking bool
+}
+
+const (
+	partReasoning = "reasoning"
+	partTool      = "tool"
+	partText      = "text"
+)
+
+func (m message) plainText() string {
+	if len(m.Parts) == 0 {
+		return m.Text
+	}
+	var text strings.Builder
+	for _, part := range m.Parts {
+		if part.kind == partText {
+			text.WriteString(part.text)
+		}
+	}
+	text.WriteString(m.Text)
+	return text.String()
+}
+
+func (m *message) lastPart() *messagePart {
+	if len(m.Parts) == 0 {
+		return nil
+	}
+	return &m.Parts[len(m.Parts)-1]
+}
+
+type toolActivity struct {
+	Name    string      `json:"name"`
+	Status  toolStatus  `json:"status"`
+	Output  string      `json:"output,omitempty"`
+	Caption toolCaption `json:"caption,omitzero"`
+}
+
+type toolStatus string
+
+const (
+	toolRunning  toolStatus = "running"
+	toolWaiting  toolStatus = "waiting"
+	toolComplete toolStatus = "complete"
+	toolFailed   toolStatus = "failed"
+	toolDenied   toolStatus = "denied"
+	toolStopped  toolStatus = "stopped"
+)
+
+// tool is a native function offered to the model.
 type tool struct {
 	Server      string
 	URL         string
 	Name        string
 	Description string
 	Schema      json.RawMessage
+	// Builtin identifies a tool implemented by Onecha itself. MCP tools leave
+	// this empty and are dispatched through the MCP client.
+	Builtin string
+	Plugin  *Plugin
+	Command string
 }
 
 // llmClient streams responses using the configured provider's chat API.
@@ -52,7 +109,7 @@ func newLLMClient() *llmClient {
 		Timeout: 5 * time.Minute,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 10 {
-				return fmt.Errorf("接口重定向次数过多")
+				return appError("error.apiRedirects")
 			}
 			first := via[0].URL
 			if (req.URL.Host != first.Host || req.URL.Scheme != first.Scheme) &&
@@ -158,18 +215,32 @@ func buildMessages(history []message, prompts []string) []chatMessage {
 		if m.Role != "user" && m.Role != "assistant" {
 			continue
 		}
-		out = append(out, encodeMessage(m))
+		if m.Resource {
+			text := m.plainText()
+			// Local command output is user-supplied context. Preserve its provenance
+			// when reopening history and when changing model providers.
+			if len(out) > 0 && out[len(out)-1].Role == "user" {
+				if prompt, ok := out[len(out)-1].Content.(string); ok {
+					out[len(out)-1].Content = prompt + "\n\n[指令结果]\n" + text
+					continue
+				}
+			}
+			out = append(out, chatMessage{Role: "user", Content: "[指令结果]\n" + text})
+		} else {
+			out = append(out, encodeMessage(m))
+		}
 	}
 	return out
 }
 
 func encodeMessage(m message) chatMessage {
+	text := m.plainText()
 	if len(m.Files) == 0 {
-		return chatMessage{Role: m.Role, Content: m.Text}
+		return chatMessage{Role: m.Role, Content: text}
 	}
 	parts := make([]chatPart, 0, len(m.Files)+1)
-	if m.Text != "" {
-		parts = append(parts, chatPart{Type: "text", Text: m.Text})
+	if text != "" {
+		parts = append(parts, chatPart{Type: "text", Text: text})
 	}
 	for _, file := range m.Files {
 		if file.Image {
@@ -196,7 +267,7 @@ func (p chatPart) inlineImage() inlineImage {
 func (p ProviderConfig) apiBase() (*url.URL, error) {
 	base, err := url.Parse(p.BaseURL)
 	if err != nil || base.Hostname() == "" || (base.Scheme != "https" && base.Scheme != "http") || base.Fragment != "" || base.User != nil {
-		return nil, fmt.Errorf("API URL 必须是有效的 HTTP 或 HTTPS 地址")
+		return nil, appError("error.apiURL")
 	}
 	resourcePath := strings.TrimRight(base.Path, "/")
 	switch {
@@ -234,7 +305,7 @@ func (p ProviderConfig) endpoint(model string) (*url.URL, error) {
 	case protocolGemini:
 		model = strings.TrimPrefix(model, "models/")
 		if model == "" {
-			return nil, fmt.Errorf("请选择 Gemini 模型")
+			return nil, appError("error.geminiModel")
 		}
 		endpoint := base.JoinPath("models", url.PathEscape(model)+":streamGenerateContent")
 		query := endpoint.Query()
@@ -301,7 +372,7 @@ func (c *llmClient) stream(ctx context.Context, provider ProviderConfig, apiKey 
 	defer response.Body.Close()
 	if response.StatusCode/100 != 2 {
 		payload, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
-		return chatMessage{}, fmt.Errorf("接口返回 %d：%s", response.StatusCode, strings.TrimSpace(string(payload)))
+		return chatMessage{}, appError("error.apiResponse", response.StatusCode, strings.TrimSpace(string(payload)))
 	}
 	reader := newSSEReader(response.Body)
 	switch provider.Protocol {
@@ -312,12 +383,14 @@ func (c *llmClient) stream(ctx context.Context, provider ProviderConfig, apiKey 
 	case protocolGemini:
 		return readGeminiStream(reader, onDelta)
 	default:
-		calls, err := readOpenAIStream(reader, onDelta)
-		return chatMessage{Role: "assistant", Content: "", ToolCalls: calls}, err
+		var content strings.Builder
+		calls, err := readOpenAIStream(reader, func(text, reasoning string) { content.WriteString(text); onDelta(text, reasoning) })
+		return chatMessage{Role: "assistant", Content: content.String(), ToolCalls: calls}, err
 	}
 }
 
 func readOpenAIStream(reader *sseReader, onDelta func(text, reasoning string)) ([]chatCall, error) {
+	var finishReason string
 	var calls []chatCall
 	var pending []struct {
 		id, name, args string
@@ -328,6 +401,9 @@ func readOpenAIStream(reader *sseReader, onDelta func(text, reasoning string)) (
 			return nil, err
 		}
 		if !ok {
+			if len(pending) > 0 && finishReason == "" {
+				return nil, appError("error.toolStreamEnded")
+			}
 			break
 		}
 		if data == "[DONE]" {
@@ -341,6 +417,9 @@ func readOpenAIStream(reader *sseReader, onDelta func(text, reasoning string)) (
 			return nil, fmt.Errorf("%s", chunk.Error.Message)
 		}
 		for _, choice := range chunk.Choices {
+			if choice.FinishReason != "" {
+				finishReason = choice.FinishReason
+			}
 			delta := choice.Delta
 			if delta.Content != "" || delta.ReasoningContent != "" || delta.Reasoning != "" {
 				reasoning := delta.ReasoningContent
@@ -351,7 +430,7 @@ func readOpenAIStream(reader *sseReader, onDelta func(text, reasoning string)) (
 			}
 			for _, call := range delta.ToolCalls {
 				if call.Index < 0 || call.Index > 1024 {
-					return nil, fmt.Errorf("OpenAI 工具调用索引无效：%d", call.Index)
+					return nil, appError("error.openaiToolIndex", call.Index)
 				}
 				for len(pending) <= call.Index {
 					pending = append(pending, struct{ id, name, args string }{})
@@ -368,8 +447,8 @@ func readOpenAIStream(reader *sseReader, onDelta func(text, reasoning string)) (
 		}
 	}
 	for _, entry := range pending {
-		if entry.name == "" {
-			continue
+		if finishReason == "length" || finishReason == "content_filter" || entry.id == "" || entry.name == "" || !json.Valid([]byte(entry.args)) {
+			return nil, appError("error.toolIncomplete")
 		}
 		calls = append(calls, newChatCall(entry.id, entry.name, entry.args))
 	}

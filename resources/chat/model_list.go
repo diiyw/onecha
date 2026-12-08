@@ -3,7 +3,6 @@ package chat
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -64,14 +63,14 @@ func (c *llmClient) listModels(ctx context.Context, provider ProviderConfig, key
 			cursor, parameter = page.NextPageToken, "pageToken"
 		} else {
 			if page.Data == nil {
-				return nil, fmt.Errorf("接口响应缺少模型列表")
+				return nil, appError("error.modelsMissing")
 			}
 			for _, model := range page.Data {
 				add(model.ID)
 			}
 			if provider.Protocol == protocolClaude && page.HasMore {
 				if page.LastID == "" {
-					return nil, fmt.Errorf("模型列表缺少分页标记")
+					return nil, appError("error.modelsCursorMissing")
 				}
 				cursor, parameter = page.LastID, "after_id"
 			}
@@ -80,7 +79,7 @@ func (c *llmClient) listModels(ctx context.Context, provider ProviderConfig, key
 			return models, nil
 		}
 		if seenCursors[cursor] || cursor == query.Get(parameter) {
-			return nil, fmt.Errorf("模型列表的分页标记重复")
+			return nil, appError("error.modelsCursorRepeated")
 		}
 		seenCursors[cursor] = true
 		query.Set(parameter, cursor)
@@ -94,11 +93,11 @@ func (c *llmClient) fetchModelPage(request *http.Request) (modelPage, error) {
 	}
 	defer response.Body.Close()
 	if response.StatusCode/100 != 2 {
-		return modelPage{}, fmt.Errorf("接口返回 HTTP %d", response.StatusCode)
+		return modelPage{}, appError("error.httpResponse", response.StatusCode)
 	}
 	var page modelPage
 	if err := json.NewDecoder(io.LimitReader(response.Body, 8<<20)).Decode(&page); err != nil {
-		return modelPage{}, fmt.Errorf("无法解析模型列表：%w", err)
+		return modelPage{}, appError("error.modelsDecode", err)
 	}
 	return page, nil
 }

@@ -103,7 +103,9 @@ func (images *attachmentImages) upload(decoded map[string]image.Image) {
 	images.Lock()
 	defer images.Unlock()
 	for id, source := range decoded {
-		images.textures[id] = graphics.TextureFromImage(source, graphics.TextureOptions{SRGB: true})
+		images.textures[id] = graphics.TextureFromImage(source, graphics.TextureOptions{
+			SRGB: true, Usage: graphics.ResourceUsageDefault,
+		})
 	}
 }
 

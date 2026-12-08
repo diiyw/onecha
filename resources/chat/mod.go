@@ -16,21 +16,27 @@ import (
 	"github.com/onix-engine/onix/scene"
 	htmlui "github.com/onix-engine/onix/ui/html"
 
-	"onecha.local/app/resources/chat/host"
+	"github.com/diiyw/onecha/resources/chat/host"
 )
 
 // workerResult carries one background outcome back to the Onix thread.
 type workerResult struct {
-	kind      string
-	err       error
-	chat      *conversation
-	id        string
-	reasoning string
-	text      string
-	tools     []tool
-	plugin    Plugin
-	models    []string
-	request   uint64
+	approval   *toolApproval
+	retry      *retryConfirmation
+	activity   toolActivity
+	kind       string
+	err        error
+	chat       *conversation
+	id         string
+	reasoning  string
+	text       string
+	stopped    bool
+	toolStatus toolStatus
+	tools      []tool
+	plugin     Plugin
+	models     []string
+	request    uint64
+	update     *appRelease
 }
 
 // Mod owns the chat surface, its state, and the single-threaded UI updates.
@@ -53,7 +59,8 @@ type Mod struct {
 	active           *conversation
 	blank            *conversation
 	answerView       *view
-	reasoningViews   map[string]*view
+	reasoningViews   map[string]*reasoningView
+	toolViews        map[string]*toolView
 	scrollTranscript bool
 	values           map[string]string
 	secrets          map[string]string
@@ -70,8 +77,10 @@ type Mod struct {
 	pluginPackageForm bool
 	pluginDownload    context.CancelFunc
 	pluginDownloadID  uint64
+	pendingPlugin     *Plugin
 
 	startupPluginsPending bool
+	updates                updateState
 
 	picker       composerPicker
 	drawerPage   drawerPage
@@ -98,10 +107,12 @@ func (m *Mod) Install(c *module.Context) error {
 	m.pluginDiscoveries = make(map[string]pluginDiscovery)
 	m.blank = &conversation{}
 	m.active = m.blank
-	m.reasoningViews = make(map[string]*view)
+	m.reasoningViews = make(map[string]*reasoningView)
+	m.toolViews = make(map[string]*toolView)
 	m.closed = make(chan struct{})
 	m.values = make(map[string]string)
 	m.secrets = make(map[string]string)
+	m.renderLanguage()
 	if h := c.Host(); h != nil {
 		m.wake = h.RequestRender
 	}
@@ -109,6 +120,8 @@ func (m *Mod) Install(c *module.Context) error {
 		m.loadingDir = true
 		m.hostPoll = host.Issue(host.KindFilesDir, "")
 		m.node("theme-toggle").SetAttribute("disabled", "")
+		m.node("approval-trigger").SetAttribute("disabled", "")
+		m.node("open-language").SetAttribute("disabled", "")
 	} else {
 		m.loadHistory()
 		m.loadActiveSecret()
@@ -119,13 +132,12 @@ func (m *Mod) Install(c *module.Context) error {
 		}
 	}
 
-	if surface := c.Content().Mut[htmlui.Surface](c.Content().Root()); surface != nil {
-		surface.Images = &htmlui.Images{Provider: m.images}
-	}
+	m.refreshImageProvider()
 
 	m.renderAttachments()
 	m.renderSettings()
 	m.renderTheme()
+	m.renderToolApprovalMode()
 	return nil
 }
 
@@ -136,6 +148,9 @@ func (m *Mod) Destroy(*module.Context) error {
 	}
 	if m.pluginDownload != nil {
 		m.pluginDownload()
+	}
+	if m.updates.cancel != nil {
+		m.updates.cancel()
 	}
 	for key := range m.pluginDiscoveries {
 		m.stopPluginDiscovery(key)
@@ -170,7 +185,7 @@ func (m *Mod) drainResults() {
 				m.scrollTranscript = m.transcriptAtBottom()
 			}
 			m.applyResult(result)
-			refreshAnswer = refreshAnswer || result.kind == "delta" && result.chat == m.active
+			refreshAnswer = refreshAnswer || result.chat == m.active && (result.kind == "delta" || result.kind == "round-start")
 		default:
 			if refreshAnswer {
 				m.renderAnswer(m.active)
@@ -207,19 +222,26 @@ func (m *Mod) pollHost() {
 			if _, err := os.Stat(m.store.path); err == nil {
 				m.settings = m.store.load()
 			}
+			m.renderLanguage()
 			m.loadHistory()
 		} else {
-			m.historyError("无法读取聊天记录目录")
+			m.historyError(m.tr("history.directoryFailed"))
 		}
 		m.loadActiveSecret()
 		m.startSecretRequest()
 		m.startSavedPlugins()
 		m.renderSettings()
 		m.renderTheme()
+		m.renderToolApprovalMode()
 		m.node("theme-toggle").RemoveAttribute("disabled")
+		m.node("approval-trigger").RemoveAttribute("disabled")
+		m.node("open-language").RemoveAttribute("disabled")
 		return
 	}
-	if request := m.hostSecret; request != nil {
+	if m.updates.hostPending {
+		m.updates.hostPending = false
+		m.finishUpdate(result.Err)
+	} else if request := m.hostSecret; request != nil {
 		m.hostSecret = nil
 		m.applySecretResult(*request, result)
 	} else {
@@ -232,6 +254,15 @@ func (m *Mod) pollHost() {
 func (m *Mod) flushThumbnails() {
 	if decoded := m.images.ready(); decoded != nil {
 		m.images.upload(decoded)
+		m.refreshImageProvider()
+	}
+}
+
+func (m *Mod) refreshImageProvider() {
+	content := m.context.Content()
+	if surface := content.Mut[htmlui.Surface](content.Root()); surface != nil {
+		// Replacing Images makes retained HTML resolve sources that were still decoding.
+		surface.Images = &htmlui.Images{Provider: m.images}
 	}
 }
 
@@ -452,14 +483,40 @@ func (m *Mod) onClick(id string) {
 		}
 	case "send":
 		m.send()
+	case "tool-allow", "tool-deny":
+		m.resolveToolApproval(m.active, id == "tool-allow")
+	case "retry-continue", "retry-end":
+		m.resolveRetry(m.active, id == "retry-continue")
 	case "stop":
 		if m.active.cancel != nil {
 			m.active.cancel()
 		}
 	case "open-history":
 		m.setPanel(true)
-	case "open-settings", "back-settings", "back-plugin-settings":
+	case "open-settings", "back-settings", "back-plugin-settings", "back-language-settings", "back-about-settings":
 		m.setDrawerPage(drawerSettings)
+	case "open-about":
+		if m.drawerPage == drawerSettings {
+			m.setDrawerPage(drawerAbout)
+			m.renderAbout()
+		}
+	case "check-update":
+		if m.drawerPage == drawerAbout {
+			m.checkUpdate()
+		}
+	case "install-update":
+		if m.drawerPage == drawerAbout {
+			m.installUpdate()
+		}
+	case "open-language":
+		if !m.loadingDir && m.drawerPage == drawerSettings {
+			m.node("language-status").SetHidden(true)
+			m.setDrawerPage(drawerLanguage)
+		}
+	case "language-zh-CN", "language-en":
+		if m.drawerPage == drawerLanguage {
+			m.setLanguage(uiLanguage(strings.TrimPrefix(id, "language-")))
+		}
 	case "back-history":
 		m.setDrawerPage(drawerHistory)
 	case "open-providers":
@@ -501,6 +558,17 @@ func (m *Mod) onClick(id string) {
 	case "attach-file":
 		m.setAttachMenu(false)
 		m.pick(false)
+	case "approval-trigger":
+		if m.picker == pickerToolApproval {
+			m.setPicker(pickerClosed)
+		} else {
+			m.setPicker(pickerToolApproval)
+		}
+	case "approval-scrim":
+		m.setPicker(pickerClosed)
+	case "approval-ask", "approval-allow-all":
+		m.setToolApprovalMode(id == "approval-allow-all")
+		m.setPicker(pickerClosed)
 	case "model-trigger":
 		m.setPicker(pickerModels)
 	case "model-close", "model-scrim":
@@ -535,8 +603,11 @@ func (m *Mod) onClick(id string) {
 		}
 	default:
 		if v := m.reasoningViews[id]; v != nil && m.drawerPage == drawerClosed && m.picker == pickerClosed {
-			v.reasoningExpanded = !v.reasoningExpanded
+			v.expanded = !v.expanded
 			m.renderReasoningContent(v)
+		} else if v := m.toolViews[id]; v != nil && m.drawerPage == drawerClosed && m.picker == pickerClosed {
+			v.expanded = !v.expanded
+			m.renderToolOutput(v)
 		} else if model, ok := strings.CutPrefix(id, "pick-model-"); ok && m.picker == pickerModels {
 			m.chooseModel(model)
 		} else if effort, ok := strings.CutPrefix(id, "model-effort-"); ok && m.picker == pickerModelEffort {
@@ -572,9 +643,9 @@ func (m *Mod) onClick(id string) {
 }
 
 func (m *Mod) renderTheme() {
-	theme, icon, label := "dark", "sun", "切换到亮色主题"
+	theme, icon, label := "dark", "sun", m.tr("theme.light")
 	if m.settings.LightTheme {
-		theme, icon, label = "light", "moon", "切换到暗色主题"
+		theme, icon, label = "light", "moon", m.tr("theme.dark")
 	}
 	m.node("app").SetAttribute("data-theme", theme)
 	m.node("theme-icon").SetAttribute("src", iconPrefix+icon)
@@ -602,6 +673,8 @@ const (
 	drawerProviderForm
 	drawerPlugins
 	drawerPluginForm
+	drawerLanguage
+	drawerAbout
 )
 
 func (m *Mod) setPanel(open bool) {
@@ -649,21 +722,35 @@ func (m *Mod) setDrawerPage(page drawerPage) {
 	m.node("provider-form").SetHidden(page != drawerProviderForm)
 	m.node("plugins-page").SetHidden(page != drawerPlugins)
 	m.node("plugin-form").SetHidden(page != drawerPluginForm)
-	switch page {
-	case drawerHistory:
-		m.node("drawer").SetAttribute("aria-label", "聊天历史")
+	m.node("language-page").SetHidden(page != drawerLanguage)
+	m.node("about-page").SetHidden(page != drawerAbout)
+	m.renderDrawerLabel()
+	if page == drawerHistory {
 		m.renderHistory()
-	case drawerSettings:
-		m.node("drawer").SetAttribute("aria-label", "设置")
-	case drawerProviders:
-		m.node("drawer").SetAttribute("aria-label", "供应商")
-	case drawerProviderForm:
-		m.node("drawer").SetAttribute("aria-label", "供应商配置")
-	case drawerPlugins:
-		m.node("drawer").SetAttribute("aria-label", "插件")
-	case drawerPluginForm:
-		m.node("drawer").SetAttribute("aria-label", "添加插件")
 	}
+}
+
+func (m *Mod) renderDrawerLabel() {
+	var key string
+	switch m.drawerPage {
+	case drawerClosed, drawerHistory:
+		key = "history.title"
+	case drawerSettings:
+		key = "settings.title"
+	case drawerProviders:
+		key = "providers.title"
+	case drawerProviderForm:
+		key = "providers.config"
+	case drawerPlugins:
+		key = "plugins.title"
+	case drawerPluginForm:
+		key = "plugins.add"
+	case drawerLanguage:
+		key = "language.title"
+	case drawerAbout:
+		key = "about.title"
+	}
+	m.node("drawer").SetAttribute("aria-label", m.tr(key))
 }
 
 // setAttachMenu shows or hides the popup anchored to the + button. The scrim
@@ -678,6 +765,16 @@ func (m *Mod) setAttachMenu(open bool) {
 
 func (m *Mod) updateComposer() {
 	busy := m.active.cancel != nil
+	a := m.active.approval
+	m.node("tool-approval").SetHidden(a == nil)
+	if a != nil {
+		m.node("tool-detail").SetText(a.detail)
+	}
+	r := m.active.retry
+	m.node("retry-confirmation").SetHidden(r == nil)
+	if r != nil {
+		m.node("retry-detail").SetText(m.settings.Language.errorText(r.err))
+	}
 	m.node("send").SetHidden(busy || strings.TrimSpace(m.active.draft) == "" && len(m.active.pending) == 0)
 	m.node("stop").SetHidden(!busy)
 }

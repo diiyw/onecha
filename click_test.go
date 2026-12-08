@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/project"
@@ -106,6 +107,14 @@ func TestClickToggles(t *testing.T) {
 	click("back-settings")
 	if hidden("drawer-scroll") || !hidden("providers-page") {
 		t.Fatal("back did not return to settings")
+	}
+	click("open-about")
+	if hidden("about-page") || !hidden("drawer-scroll") || hidden("check-update") || !hidden("install-update") {
+		t.Fatal("about should show the version and update check before an update is found")
+	}
+	click("back-about-settings")
+	if hidden("drawer-scroll") || !hidden("about-page") {
+		t.Fatal("back from about did not return to settings")
 	}
 	click("settings-scrim")
 	click("model-trigger")
@@ -291,6 +300,10 @@ func childCount(t *testing.T, world *ecs.World, page ecs.Entity, id string) int 
 // testing through the module handler.
 func TestRealTapAtCoordinates(t *testing.T) {
 	mcp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		var request struct {
 			Method string
 			ID     int
@@ -302,8 +315,10 @@ func TestRealTapAtCoordinates(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		switch request.Method {
+		case "server/discover":
+			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%d,"error":{"code":-32601,"message":"unknown method"}}`, request.ID)
 		case "initialize":
-			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%d,"result":{}}`, request.ID)
+			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%d,"result":{"protocolVersion":"2025-06-18","serverInfo":{"name":"test","version":"1"},"capabilities":{"tools":{}}}}`, request.ID)
 		case "notifications/initialized":
 			w.WriteHeader(http.StatusAccepted)
 		case "tools/list":
@@ -426,6 +441,12 @@ func TestRealTapAtCoordinates(t *testing.T) {
 		if err := ui.Sync(world); err != nil {
 			t.Fatal(err)
 		}
+		if err := (ecs.SystemConfig{Name: "sync_prompt_caret_style", System: syncPromptCaretStyle}).Run(world); err != nil {
+			t.Fatal(err)
+		}
+		if err := ui.SyncAfterLayout(world); err != nil {
+			t.Fatal(err)
+		}
 		runtime.SyncScopes()
 		state.EndFrame()
 	}
@@ -498,7 +519,7 @@ func TestRealTapAtCoordinates(t *testing.T) {
 		frame()
 	}
 
-	checkTheme := func(theme, icon, label string) {
+	checkTheme := func(theme, icon, label string, caretColor graphics.ColorRGBA) {
 		t.Helper()
 		for _, expected := range []struct{ id, attribute, value string }{
 			{"app", "data-theme", theme},
@@ -510,15 +531,30 @@ func TestRealTapAtCoordinates(t *testing.T) {
 				t.Fatalf("%s %s = %q, want %q", expected.id, expected.attribute, value, expected.value)
 			}
 		}
+		prompt, ok := htmlui.ControlByID(world, page, "prompt")
+		if !ok {
+			t.Fatal("missing prompt control")
+		}
+		for _, row := range world.Query2[htmlui.ControlVisual, scene.UIBackground2D]().All {
+			visual := row.A.Ref()
+			if visual.Control == prompt && visual.Kind == htmlui.ControlVisualCaret && !visual.Selection {
+				if color := row.B.Ref().Shape.Fill; color != caretColor {
+					t.Fatalf("%s theme prompt caret color = %+v, want %+v", theme, color, caretColor)
+				}
+				return
+			}
+		}
+		t.Fatal("missing prompt caret visual")
 	}
-	checkTheme("dark", "sun", "切换到亮色主题")
+	darkCaret := ui.DefaultTheme().Text
+	checkTheme("dark", "sun", "切换到亮色主题", darkCaret)
 	tapAt(width-34, 26)
-	checkTheme("light", "moon", "切换到暗色主题")
+	checkTheme("light", "moon", "切换到暗色主题", graphics.ColorFromRGB(0x18, 0x22, 0x34))
 	if saved, err := os.ReadFile(settingsPath); err != nil || !strings.Contains(string(saved), `"lightTheme": true`) {
 		t.Fatalf("light theme was not saved: %v", err)
 	}
 	tapAt(width-34, 26)
-	checkTheme("dark", "sun", "切换到亮色主题")
+	checkTheme("dark", "sun", "切换到亮色主题", darkCaret)
 
 	if !isHidden(t, world, page, "attach-sheet") {
 		t.Fatal("menu must start hidden")
@@ -537,6 +573,17 @@ func TestRealTapAtCoordinates(t *testing.T) {
 	tap("open-history")
 	if !isHidden(t, world, page, "attach-sheet") || !isHidden(t, world, page, "panel") {
 		t.Fatal("a tap over the history button must only dismiss the attachment menu")
+	}
+	tap("approval-trigger")
+	tap("approval-allow-all")
+	icon, _ := htmlui.NodeByID(world, page, "approval-icon")
+	if src, _ := icon.Attribute("src"); src != "icon://shield-orange" || !isHidden(t, world, page, "approval-menu") {
+		t.Fatal("tapping Allow All did not update the shield and close the menu")
+	}
+	tap("approval-trigger")
+	tap("messages")
+	if !isHidden(t, world, page, "approval-menu") || !isHidden(t, world, page, "approval-scrim") {
+		t.Fatal("a tap in the chat area did not close the approval menu")
 	}
 	tap("open-history")
 	if isHidden(t, world, page, "panel") {
@@ -563,7 +610,24 @@ func TestRealTapAtCoordinates(t *testing.T) {
 	if offset, _ := scene.GetUIScrollOffset(world, historyArea); offset.Y() != 0 {
 		t.Fatal("the horizontal swipe moved the chat list vertically")
 	}
-	swipe(chatRow, 64, 0)
+	deleteButton, _ := htmlui.NodeByID(world, page, deleteChat)
+	openBounds, ok := deleteButton.Bounds()
+	if !ok || openBounds.Width != 76 {
+		t.Fatalf("fully opened delete button bounds = %+v, want width 76", openBounds)
+	}
+	x, y := center(chatRow)
+	state.TouchStart(x, y)
+	frame()
+	for _, dx := range []float32{20, 46, 64} {
+		state.TouchMove(x+float64(dx), y)
+		frame()
+		bounds, ok := deleteButton.Bounds()
+		if !ok || bounds.Width != openBounds.Width-dx || bounds.X+bounds.Width != openBounds.X+openBounds.Width {
+			t.Fatalf("delete button bounds after dragging right %v px = %+v, want width %v and a fixed right edge", dx, bounds, openBounds.Width-dx)
+		}
+	}
+	state.TouchEnd(x+64, y)
+	frame()
 	if !isHidden(t, world, page, deleteChat) || isHidden(t, world, page, "history-page") {
 		t.Fatal("swiping right must close the chat deletion action")
 	}

@@ -112,7 +112,7 @@ func TestProviderToolRoundTrip(t *testing.T) {
 			},
 			followup: []string{
 				`"encrypted_content":"opaque-state"`, `"type":"output_text","text":"Checking. "`,
-				`"type":"function_call","id":"fc_1","call_id":"call_1"`, `"type":"function_call_output","call_id":"call_1","output":"sunny"`, `"tool_choice":"none"`,
+				`"type":"function_call","id":"fc_1","call_id":"call_1"`, `"type":"function_call_output","call_id":"call_1","output":"sunny"`,
 			},
 		},
 		{
@@ -131,7 +131,7 @@ func TestProviderToolRoundTrip(t *testing.T) {
 			},
 			final:    []string{`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"Sunny."}}`, `{"type":"message_stop"}`},
 			initial:  []string{`"model":"claude-sonnet-4-6"`, `"stream":true`, `"max_tokens":8192`, `"output_config":{"effort":"medium"}`, `"system":[{"type":"text","text":"Give a short answer."}]`, `"type":"image","source":{"type":"base64","media_type":"image/png","data":"AQID"}`, `"input_schema":{"type":"object"}`},
-			followup: []string{`"type":"thinking","thinking":"thinking","signature":"signature"`, `"type":"text","text":"Checking. "`, `"type":"tool_use","id":"call_1","name":"weather__lookup","input":{"city":"Beijing"}`, `"type":"tool_result","tool_use_id":"call_1","content":"sunny"`, `"tool_choice":{"type":"none"}`},
+			followup: []string{`"type":"thinking","thinking":"thinking","signature":"signature"`, `"type":"text","text":"Checking. "`, `"type":"tool_use","id":"call_1","name":"weather__lookup","input":{"city":"Beijing"}`, `"type":"tool_result","tool_use_id":"call_1","content":"sunny"`},
 		},
 		{
 			protocol: protocolGemini, model: "models/gemini-3.6-flash", target: "/proxy/models/gemini-3.6-flash:streamGenerateContent?alt=sse", auth: "x-goog-api-key",
@@ -141,7 +141,7 @@ func TestProviderToolRoundTrip(t *testing.T) {
 			},
 			final:    []string{`{"candidates":[{"content":{"parts":[{"text":"Sunny."}]},"finishReason":"STOP"}]}`},
 			initial:  []string{`"systemInstruction":{"parts":[{"text":"Give a short answer."}]}`, `"thinkingLevel":"MEDIUM"`, `"role":"user"`, `"inlineData":{"mimeType":"image/png","data":"AQID"}`, `"parametersJsonSchema":{"type":"object"}`},
-			followup: []string{`"role":"model"`, `"text":"","thoughtSignature":"text-signature"`, `"thoughtSignature":"call-signature","functionCall":{"id":"call_1","name":"weather__lookup","args":{"city":"Beijing"}}`, `"functionResponse":{"id":"call_1","name":"weather__lookup","response":{"output":"sunny"}}`, `"functionCallingConfig":{"mode":"NONE"}`},
+			followup: []string{`"role":"model"`, `"text":"","thoughtSignature":"text-signature"`, `"thoughtSignature":"call-signature","functionCall":{"id":"call_1","name":"weather__lookup","args":{"city":"Beijing"}}`, `"functionResponse":{"id":"call_1","name":"weather__lookup","response":{"output":"sunny"}}`},
 		},
 	}
 	for _, tc := range tests {
@@ -162,9 +162,19 @@ func TestProviderToolRoundTrip(t *testing.T) {
 				}
 				if r.URL.Path == "/mcp" {
 					w.Header().Set("Content-Type", "application/json")
+					if r.Method == http.MethodDelete {
+						w.WriteHeader(http.StatusNoContent)
+						return
+					}
+					var rpc struct{ ID json.RawMessage }
+					json.Unmarshal(body, &rpc)
+					if strings.Contains(string(body), `"method":"server/discover"`) {
+						fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"unknown method"}}`, rpc.ID)
+						return
+					}
 					if strings.Contains(string(body), `"method":"initialize"`) {
 						w.Header().Set("Mcp-Session-Id", "test-session")
-						fmt.Fprint(w, `{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18"}}`)
+						fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-06-18","serverInfo":{"name":"weather","version":"1"},"capabilities":{"tools":{}}}}`, rpc.ID)
 						return
 					}
 					if r.Header.Get("Mcp-Session-Id") != "test-session" {
@@ -175,7 +185,7 @@ func TestProviderToolRoundTrip(t *testing.T) {
 						return
 					}
 					mcpRequests <- string(body)
-					fmt.Fprint(w, `{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"sunny"}]}}`)
+					fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"sunny"}]}}`, rpc.ID)
 					return
 				}
 				events := tc.first
@@ -199,7 +209,7 @@ func TestProviderToolRoundTrip(t *testing.T) {
 			}}}, []string{"Give a short answer."})
 			tools := map[string]tool{toolName: {Server: "weather", URL: server.URL + "/mcp", Name: "lookup", Description: "Look up weather", Schema: json.RawMessage(`{"type":"object"}`)}}
 			mod := Mod{llm: newLLMClient(), results: make(chan workerResult, 16), closed: make(chan struct{})}
-			mod.runCompletion(context.Background(), "test-key", &conversation{}, messages, tc.model, provider, tools)
+			mod.runCompletion(context.Background(), "test-key", &conversation{}, messages, tc.model, provider, &toolRuntime{tools: tools, clients: map[string]*mcpClient{}})
 			close(mod.results)
 			var response, reasoning string
 			for result := range mod.results {

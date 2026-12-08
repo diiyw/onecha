@@ -24,6 +24,8 @@ const (
 	KindSecretSet
 	KindSecretDelete
 	KindFilesDir
+	KindInstallUpdate
+	KindOpenUpdate
 )
 
 var ErrUnavailable = errors.New("host: native bridge is unavailable")

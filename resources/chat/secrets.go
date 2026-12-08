@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 
-	"onecha.local/app/resources/chat/host"
+	"github.com/diiyw/onecha/resources/chat/host"
 )
 
 type secretRequest struct {
@@ -93,7 +93,7 @@ func (m *Mod) applySecretResult(request secretRequest, result host.Result) {
 	case host.KindSecretSet:
 		m.setProviderSaving(false)
 		if result.Err != nil {
-			m.setProviderStatus("无法保存密钥：" + result.Err.Error())
+			m.setProviderStatus(m.tr("providers.keySaveFailed", result.Err))
 			return
 		}
 		m.commitProvider(request.channel, request.key)

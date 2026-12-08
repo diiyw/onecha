@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -313,5 +315,315 @@ func TestHistoryKeepsBackgroundReplyAndRestoresConversation(t *testing.T) {
 	}
 	if strings.Contains(markup("history-list"), "第一句话") {
 		t.Fatal("deleted chat remained in history list")
+	}
+}
+
+func TestComposerSendsCommandTextAndRunsModelToolCall(t *testing.T) {
+	config := t.TempDir()
+	switch runtime.GOOS {
+	case "windows":
+		t.Setenv("AppData", config)
+	case "darwin":
+		t.Setenv("HOME", config)
+	default:
+		t.Setenv("XDG_CONFIG_HOME", config)
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	skill := filepath.Join(dir, "onecha", "skills", "demo")
+	if err := os.MkdirAll(skill, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(skill, "SKILL.md"), []byte("Loaded from skill."), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const prompt = "use skill://demo"
+	const firstThought = "先加载技能"
+	const progress = "正在收集资料。"
+	const secondThought = "根据工具结果整理回复"
+	const final = "Received the skill through a tool result."
+	const httpOutput = "Weather: sunny"
+	const httpOutputEnd = "End of forecast"
+	const autoOutput = "Automatically approved."
+	releaseHTTP := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/weather":
+			select {
+			case <-releaseHTTP:
+				fmt.Fprint(w, strings.Repeat(httpOutput+"\n", 24)+httpOutputEnd)
+			case <-r.Context().Done():
+			}
+			return
+		case "/deny":
+			t.Error("denied request reached the server")
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		case "/auto-pending", "/auto-next":
+			fmt.Fprint(w, autoOutput)
+			return
+		}
+		var request struct {
+			Messages []struct {
+				Role, Content string
+				ToolCallID    string `json:"tool_call_id"`
+			}
+			Tools []struct{ Function struct{ Name string } }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || len(request.Messages) == 0 {
+			t.Errorf("invalid model request: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if system := request.Messages[0]; system.Role != "system" || !strings.Contains(system.Content, "先调用工具") {
+			t.Errorf("missing default tool instructions: %+v", system)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		last := request.Messages[len(request.Messages)-1]
+		switch last.Role {
+		case "user":
+			if last.Content != prompt {
+				t.Errorf("unexpected user text %q", last.Content)
+			}
+			var advertised bool
+			for _, tool := range request.Tools {
+				advertised = advertised || tool.Function.Name == "use"
+			}
+			if !advertised {
+				t.Error("missing use declaration")
+			}
+			for _, delta := range []string{"**", firstThought, "**"} {
+				fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"reasoning_content\":%q}}]}\n\n", delta)
+			}
+			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%q}}]}\n\n", progress)
+			modelTools := []string{"skill://demo", "http://" + r.Host + "/weather", "http://" + r.Host + "/deny",
+				"http://" + r.Host + "/auto-pending", "http://" + r.Host + "/auto-next"}
+			for index, uri := range modelTools {
+				args, _ := json.Marshal(map[string]string{"uri": uri})
+				fmt.Fprintf(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":%d,"id":"call_%d","type":"function","function":{"name":"use","arguments":%q}}]}}]}`+"\n\n", index, index, args)
+			}
+		case "tool":
+			outputs := []string{"Loaded from skill.", httpOutput, "用户拒绝了本次调用", autoOutput, autoOutput}
+			const toolResultStart = 3 // system, user, and assistant messages
+			if len(request.Messages) != toolResultStart+len(outputs) {
+				t.Errorf("unexpected request messages %+v", request.Messages)
+			} else {
+				for i, output := range outputs {
+					result := request.Messages[toolResultStart+i]
+					if result.ToolCallID != fmt.Sprintf("call_%d", i) || !strings.Contains(result.Content, output) {
+						t.Errorf("unexpected tool result %+v", result)
+					}
+				}
+			}
+			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"reasoning_content\":%q}}]}\n\n", secondThought)
+			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%q}}]}\n", final)
+		default:
+			t.Errorf("unexpected role %q", last.Role)
+		}
+		fmt.Fprint(w, "\ndata: [DONE]\n\n")
+	}))
+	defer server.Close()
+	appDir := filepath.Join(dir, "onecha")
+	settings := fmt.Sprintf(`{"channels":[{"id":"test","protocol":"openai","baseUrl":%q,"model":"local","enabled":true}]}`, server.URL)
+	if err := os.WriteFile(filepath.Join(appDir, "settings.json"), []byte(settings), 0600); err != nil {
+		t.Fatal(err)
+	}
+	secrets := filepath.Join(appDir, "secrets")
+	if err := os.MkdirAll(secrets, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(secrets, fmt.Sprintf("%x", sha256.Sum256([]byte("test")))), []byte("test-key"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h := newDragHarness(t)
+	h.click("settings-scrim")
+	if err := h.runtime.HandleHTMLEvent(htmlui.Event{Entity: h.page, ID: "prompt", Kind: htmlui.EventInput, Value: prompt}); err != nil {
+		t.Fatal(err)
+	}
+	h.pump()
+	h.click("send")
+	markup := func(id string) string {
+		t.Helper()
+		node, ok := htmlui.NodeByID(h.world, h.page, id)
+		if !ok {
+			return ""
+		}
+		value, err := node.Serialize()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	waitFor := func(id, expected string) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for !strings.Contains(markup(id), expected) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s missing %q: %s", id, expected, markup(id))
+			}
+			if err := h.runtime.Update(0.016); err != nil {
+				t.Fatal(err)
+			}
+			h.pump()
+			time.Sleep(time.Millisecond)
+		}
+	}
+	waitFor("tool-detail", "/weather")
+	waitFor("tool-toggle-0", "已完成")
+	waitFor("tool-toggle-0", "技能 · demo")
+	waitFor("tool-toggle-1", "等待授权")
+	const firstToggle, secondToggle = "reasoning-toggle-0", "reasoning-toggle-1"
+	const firstContent, secondContent = firstToggle + "-content", secondToggle + "-content"
+	waitFor(firstToggle, "已思考")
+	h.click(firstToggle)
+	waitFor(firstContent, "<strong>"+firstThought+"</strong>")
+	const httpToggle, httpContent = "tool-toggle-1", "tool-toggle-1-content"
+	waitFor(httpToggle, "HTTP 请求")
+	if h.hidden("tool-approval") || !h.hidden(httpContent) || !strings.Contains(markup(httpToggle), `aria-expanded="false"`) {
+		t.Fatal("approval or initial collapse state is incorrect")
+	}
+	h.click("tool-allow")
+	waitFor(httpToggle, "执行中")
+	h.click(httpToggle)
+	waitFor(httpContent, "等待工具输出")
+	close(releaseHTTP)
+	waitFor("tool-detail", "/deny")
+	waitFor(httpToggle, "已完成")
+	waitFor(httpContent, httpOutputEnd)
+	output, _ := htmlui.NodeByID(h.world, h.page, httpContent)
+	if bounds, ok := output.Bounds(); !ok || bounds.Height != 300 {
+		t.Fatalf("expanded tool output bounds = %+v, want height 300", bounds)
+	}
+	area, ok := output.ScrollContainer()
+	if !ok {
+		t.Fatal("expanded tool output has no scroll container")
+	}
+	if scroll, ok := h.world.Get[scene.UIScroll](area); !ok || !scroll.Vertical || scroll.ContentSize.Y() <= scroll.ViewportSize.Y() {
+		t.Fatalf("long tool output is not vertically scrollable: %+v", scroll)
+	}
+	h.click(httpToggle)
+	if !h.hidden(httpContent) {
+		t.Fatal("tool output did not collapse")
+	}
+	h.click("tool-deny")
+	waitFor("tool-toggle-2", "已拒绝")
+	waitFor("tool-detail", "/auto-pending")
+	waitFor("tool-toggle-3", "等待授权")
+	h.click("approval-trigger")
+	if h.hidden("approval-menu") || h.top("approval-menu") >= h.top("approval-trigger") || h.hidden("approval-ask-check") {
+		t.Fatal("approval menu did not open above the shield with Ask selected")
+	}
+	h.click("approval-allow-all")
+	if !h.hidden("approval-menu") || !h.hidden("tool-approval") {
+		t.Fatal("Allow All did not close the menu and dismiss the pending approval")
+	}
+	waitFor("approval-icon", `src="icon://shield-orange"`)
+	waitFor("tool-toggle-3", "已完成")
+	waitFor("tool-toggle-4", "已完成")
+	waitFor("transcript", final)
+	assertTimeline := func() {
+		t.Helper()
+		transcript := markup("transcript")
+		remaining := transcript
+		for _, entry := range []string{firstToggle + "\"", progress, "tool-toggle-0\"", "tool-toggle-4\"", secondToggle + "\"", final} {
+			_, after, found := strings.Cut(remaining, entry)
+			if !found {
+				t.Fatalf("timeline entry %q is missing or out of order: %s", entry, transcript)
+			}
+			remaining = after
+		}
+	}
+	assertTimeline()
+	waitFor(secondToggle, "已思考")
+	if h.hidden(firstContent) || !h.hidden(secondContent) {
+		t.Fatal("the second thought did not get its own collapsed panel")
+	}
+	h.click(secondToggle)
+	waitFor(secondContent, secondThought)
+	h.click(firstToggle)
+	if !h.hidden(firstContent) || h.hidden(secondContent) || strings.Contains(markup(firstContent), secondThought) {
+		t.Fatal("reasoning panels did not keep independent content and expansion")
+	}
+	if !h.hidden("tool-approval") || !h.hidden("stop") {
+		t.Fatal("approval or stop control remained visible after completion")
+	}
+	if err := h.runtime.Close(); err != nil {
+		t.Fatal(err)
+	}
+	h = newDragHarness(t)
+	h.click("settings-scrim")
+	waitFor("approval-icon", `src="icon://shield-orange"`)
+	h.click("approval-trigger")
+	if h.hidden("approval-allow-all-check") || !h.hidden("approval-ask-check") {
+		t.Fatal("Allow All menu option was not restored after restart")
+	}
+	h.click("approval-ask")
+	waitFor("approval-icon", `src="icon://shield"`)
+	if err := h.runtime.Close(); err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob(filepath.Join(appDir, "history", "*.jsonl"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("saved chats = %v, %v", files, err)
+	}
+	chatID := strings.TrimSuffix(filepath.Base(files[0]), ".jsonl")
+	const legacy = `{"type":"meta","version":1,"updated":"2024-01-01T00:00:00Z"}
+{"type":"message","id":"0","role":"user","text":"Legacy request"}
+{"type":"reasoning","id":"1","text":"Legacy "}
+{"type":"reasoning","id":"1","text":"thought"}
+{"type":"message","id":"1","role":"assistant","text":"Legacy answer"}
+{"type":"message","id":"2","role":"system","text":"weather__lookup：Legacy tool output"}
+{"type":"message","id":"3","role":"system","text":"weather__lookup：工具调用失败：超时"}
+{"type":"message","id":"4","role":"system","text":"use：Legacy resource output"}
+{"type":"message","id":"5","role":"system","text":"请求失败：服务不可用"}
+`
+	if err := os.WriteFile(filepath.Join(appDir, "history", "legacy.jsonl"), []byte(legacy), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h = newDragHarness(t)
+	h.click("settings-scrim")
+	h.click("approval-trigger")
+	if h.hidden("approval-ask-check") || !h.hidden("approval-allow-all-check") {
+		t.Fatal("Ask menu option was not restored after restart")
+	}
+	h.click("approval-scrim")
+	h.click("open-history")
+	h.click("chat-" + chatID)
+	assertTimeline()
+	waitFor(firstToggle, "已思考")
+	waitFor(secondToggle, "已思考")
+	if !h.hidden(firstContent) || !h.hidden(secondContent) {
+		t.Fatal("restored reasoning panels were expanded by default")
+	}
+	h.click(firstToggle)
+	waitFor(firstContent, "<strong>"+firstThought+"</strong>")
+	h.click(secondToggle)
+	waitFor(secondContent, secondThought)
+	waitFor(httpToggle, "已完成")
+	waitFor(httpToggle, "HTTP 请求")
+	if !h.hidden(httpContent) {
+		t.Fatal("restored tool output was expanded by default")
+	}
+	h.click(httpToggle)
+	waitFor(httpContent, httpOutput)
+	h.click("open-history")
+	h.click("chat-legacy")
+	waitFor(firstToggle, "已思考")
+	h.click(firstToggle)
+	waitFor(firstContent, "Legacy thought")
+	waitFor("tool-toggle-0", "已完成")
+	waitFor("tool-toggle-1", "执行失败")
+	waitFor("tool-toggle-2", "资源调用")
+	waitFor("transcript", "请求失败：服务不可用")
+	if !h.hidden("tool-toggle-0-content") {
+		t.Fatal("legacy tool output was expanded by default")
+	}
+	h.click("tool-toggle-0")
+	waitFor("tool-toggle-0-content", "Legacy tool output")
+	shortOutput, _ := htmlui.NodeByID(h.world, h.page, "tool-toggle-0-content")
+	if bounds, ok := shortOutput.Bounds(); !ok || bounds.Height >= 300 {
+		t.Fatalf("short tool output bounds = %+v, want height below 300", bounds)
 	}
 }

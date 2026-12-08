@@ -2,7 +2,6 @@ package chat
 
 import (
 	"encoding/json"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -133,11 +132,11 @@ func readResponsesStream(reader *sseReader, onDelta func(string, string)) (chatM
 			return chatMessage{}, err
 		}
 		if !ok || data == "[DONE]" {
-			return chatMessage{}, fmt.Errorf("OpenAI Responses 流式响应提前结束")
+			return chatMessage{}, appError("error.responsesStreamEnded")
 		}
 		var event responsesEvent
 		if err := json.Unmarshal([]byte(data), &event); err != nil {
-			return chatMessage{}, fmt.Errorf("无法解析 OpenAI Responses 流式响应：%w", err)
+			return chatMessage{}, appError("error.responsesDecode", err)
 		}
 		switch event.Type {
 		case "response.output_text.delta", "response.refusal.delta":
@@ -160,14 +159,14 @@ func readResponsesStream(reader *sseReader, onDelta func(string, string)) (chatM
 				message = event.Response.Error.Message
 			}
 			if message == "" {
-				message = "生成失败"
+				return chatMessage{}, appError("error.responsesFailed")
 			}
-			return chatMessage{}, fmt.Errorf("OpenAI Responses：%s", message)
+			return chatMessage{}, appError("error.responsesFailureDetail", message)
 		case "response.incomplete":
 			if details := event.Response.IncompleteDetails; details != nil && details.Reason != "" {
-				return chatMessage{}, fmt.Errorf("OpenAI Responses 未完成生成（%s）", details.Reason)
+				return chatMessage{}, appError("error.responsesIncompleteReason", details.Reason)
 			}
-			return chatMessage{}, fmt.Errorf("OpenAI Responses 未完成生成")
+			return chatMessage{}, appError("error.responsesIncomplete")
 		}
 	}
 }
@@ -183,11 +182,11 @@ func responsesAssistantMessage(output []json.RawMessage) (chatMessage, error) {
 			Status    string `json:"status"`
 		}
 		if err := json.Unmarshal(raw, &item); err != nil {
-			return chatMessage{}, fmt.Errorf("无法解析 OpenAI Responses 输出：%w", err)
+			return chatMessage{}, appError("error.responsesOutput", err)
 		}
 		if item.Type == "function_call" {
 			if item.CallID == "" || item.Name == "" || !json.Valid([]byte(item.Arguments)) || (item.Status != "" && item.Status != "completed") {
-				return chatMessage{}, fmt.Errorf("OpenAI Responses 工具调用不完整")
+				return chatMessage{}, appError("error.responsesToolIncomplete")
 			}
 			answer.ToolCalls = append(answer.ToolCalls, newChatCall(item.CallID, item.Name, item.Arguments))
 		}

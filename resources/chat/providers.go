@@ -3,13 +3,12 @@ package chat
 import (
 	"context"
 	"crypto/rand"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"onecha.local/app/resources/chat/host"
+	"github.com/diiyw/onecha/resources/chat/host"
 )
 
 type providerDraft struct {
@@ -31,12 +30,12 @@ func (m *Mod) openProviderForm(channel providerChannel) {
 func (m *Mod) openProviderFormAt(channel providerChannel, returnPage drawerPage) {
 	m.providerDraft = providerDraft{channel: channel, returnPage: returnPage}
 	editing := channel.ID != ""
-	title, placeholder := "配置自定义模型", "输入 API Key"
+	title, placeholder := m.tr("model.configure"), m.tr("providers.keyPlaceholder")
 	if returnPage == drawerProviders && !editing {
-		title = "添加供应商"
+		title = m.tr("providers.add")
 	}
 	if editing {
-		title, placeholder = "编辑供应商", "留空则使用已保存的密钥"
+		title, placeholder = m.tr("providers.edit"), m.tr("providers.savedKeyPlaceholder")
 		m.loadSecret(channel.secretID())
 	} else {
 		m.providerDraft.channel.Protocol = protocolOpenAI
@@ -121,7 +120,7 @@ func (m *Mod) stopModelDiscovery() {
 		m.providerDraft.cancel()
 		m.providerDraft.cancel = nil
 	}
-	m.node("fetch-models").SetText("获取模型")
+	m.node("fetch-models").SetText(m.tr("providers.fetch"))
 	m.node("fetch-models").RemoveAttribute("disabled")
 }
 
@@ -130,7 +129,7 @@ func (m *Mod) providerInput() (providerChannel, string, error) {
 	channel.Name = strings.TrimSpace(m.controlValue("provider-name"))
 	channel.BaseURL = strings.TrimSpace(m.controlValue("base-url"))
 	if channel.Name == "" {
-		return channel, "", fmt.Errorf("请填写供应商名称")
+		return channel, "", appError("providers.nameRequired")
 	}
 	if _, err := channel.apiBase(); err != nil {
 		return channel, "", err
@@ -139,7 +138,7 @@ func (m *Mod) providerInput() (providerChannel, string, error) {
 	if key == "" {
 		old, exists := m.savedProvider(channel.ID)
 		if !exists || old.BaseURL != channel.BaseURL || old.Protocol != channel.Protocol {
-			return channel, "", fmt.Errorf("请填写 API Key")
+			return channel, "", appError("providers.keyRequired")
 		}
 	}
 	return channel, key, nil
@@ -152,13 +151,13 @@ func (m *Mod) fetchProviderModels() {
 	}
 	channel, key, err := m.providerInput()
 	if err != nil {
-		m.setProviderStatus(err.Error())
+		m.setProviderStatus(m.settings.Language.errorText(err))
 		return
 	}
 	if key == "" {
 		key = m.secrets[channel.secretID()]
 		if key == "" {
-			m.setProviderStatus("请填写 API Key")
+			m.setProviderStatus(m.tr("providers.keyRequired"))
 			return
 		}
 	}
@@ -167,7 +166,7 @@ func (m *Mod) fetchProviderModels() {
 	m.modelRequest++
 	request := m.modelRequest
 	draft.request, draft.cancel = request, cancel
-	m.node("fetch-models").SetText("正在获取…")
+	m.node("fetch-models").SetText(m.tr("providers.fetching"))
 	m.node("fetch-models").SetAttribute("disabled", "")
 	go func() {
 		models, err := m.llm.listModels(ctx, channel.ProviderConfig, key)
@@ -182,11 +181,11 @@ func (m *Mod) applyModelList(result workerResult) {
 	}
 	m.stopModelDiscovery()
 	if result.err != nil {
-		m.setProviderStatus("获取模型失败：" + result.err.Error())
+		m.setProviderStatus(m.tr("providers.fetchFailed", result.err))
 		return
 	}
 	if len(result.models) == 0 {
-		m.setProviderStatus("接口没有返回可用模型")
+		m.setProviderStatus(m.tr("providers.noModels"))
 		return
 	}
 	draft.channel.Models = result.models
@@ -199,7 +198,7 @@ func (m *Mod) renderDiscoveredModels() {
 	m.node("provider-models").SetHidden(!hasModels)
 	m.node("provider-model-hint").SetHidden(hasModels)
 	count := m.node("provider-model-count")
-	count.SetText(strconv.Itoa(len(models)) + " 个模型")
+	count.SetText(m.count("providers.modelCount", len(models)))
 	count.SetHidden(!hasModels)
 	list := m.node("provider-model-list")
 	list.Clear()
@@ -219,11 +218,11 @@ func (m *Mod) saveProvider() {
 	}
 	channel, key, err := m.providerInput()
 	if err != nil {
-		m.setProviderStatus(err.Error())
+		m.setProviderStatus(m.settings.Language.errorText(err))
 		return
 	}
 	if len(channel.Models) == 0 {
-		m.setProviderStatus("请先获取模型")
+		m.setProviderStatus(m.tr("providers.fetchRequired"))
 		return
 	}
 	if channel.ID == "" {
@@ -245,14 +244,14 @@ func (m *Mod) saveProvider() {
 	}
 	if !host.Available() {
 		if err := m.store.saveSecret(secretID, key); err != nil {
-			m.setProviderStatus("无法保存密钥：" + err.Error())
+			m.setProviderStatus(m.tr("providers.keySaveFailed", err))
 			return
 		}
 		m.commitProvider(channel, key)
 		return
 	}
 	m.setProviderSaving(true)
-	m.setProviderStatus("正在保存…")
+	m.setProviderStatus(m.tr("providers.saving"))
 	m.queueSecret(secretRequest{kind: host.KindSecretSet, id: secretID, key: key, channel: channel})
 }
 
@@ -283,7 +282,7 @@ func (m *Mod) commitProvider(channel providerChannel, key string) {
 		if key != "" {
 			m.removeSecret(channel.secretID())
 		}
-		m.setProviderStatus("保存失败：" + err.Error())
+		m.setProviderStatus(m.tr("save.failed", err))
 		return
 	}
 	m.settings = settings
@@ -317,7 +316,7 @@ func (m *Mod) toggleProvider(id string) {
 	settings.Channels[index].Enabled = !settings.Channels[index].Enabled
 	settings.ActiveChannel = settings.activeProvider().ID
 	if err := m.store.save(settings); err != nil {
-		m.node("providers-status").SetText("保存失败：" + err.Error())
+		m.node("providers-status").SetText(m.tr("save.failed", err))
 		return
 	}
 	m.settings = settings
@@ -341,7 +340,7 @@ func (m *Mod) deleteProvider(id string) {
 	settings.ActiveChannel = settings.activeProvider().ID
 	status := m.node("providers-status")
 	if err := m.store.save(settings); err != nil {
-		status.SetText("删除失败：" + err.Error())
+		status.SetText(m.tr("delete.failed", err))
 		return
 	}
 	m.settings = settings
@@ -366,16 +365,17 @@ func (m *Mod) renderProviders() {
 		entry.SetHidden(false)
 		m.child(entry, "entry-row").SetAttribute("id", "provider-row-"+channel.ID)
 		m.child(entry, "entry-name").SetText(channel.Name)
-		m.child(entry, "entry-detail").SetText(channel.Protocol.label() + " · " + strconv.Itoa(len(channel.Models)) + " 个模型")
+		m.child(entry, "entry-detail").SetText(channel.Protocol.label() + " · " + m.count("providers.modelCount", len(channel.Models)))
 		edit := m.child(entry, "entry-edit")
 		edit.SetAttribute("id", "provider-edit-"+channel.ID)
-		edit.SetAttribute("aria-label", "编辑 "+channel.Name)
+		edit.SetAttribute("aria-label", m.tr("providers.editNamed", channel.Name))
 		toggle := m.child(entry, "entry-toggle")
 		toggle.SetAttribute("id", "provider-toggle-"+channel.ID)
 		toggle.SetAttribute("aria-label", channel.Name)
 		toggle.SetAttribute("aria-checked", strconv.FormatBool(channel.Enabled))
 		remove := m.child(entry, "entry-delete")
 		remove.SetAttribute("id", "provider-delete-"+channel.ID)
-		remove.SetAttribute("aria-label", "删除 "+channel.Name)
+		remove.SetText(m.tr("delete"))
+		remove.SetAttribute("aria-label", m.tr("delete.named", channel.Name))
 	}
 }

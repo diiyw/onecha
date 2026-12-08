@@ -2,8 +2,8 @@ package chat
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"fmt"
 	"net/url"
 	"runtime"
 	"slices"
@@ -31,6 +31,7 @@ func (m *Mod) selectPluginType(packageForm bool) {
 	if m.pluginDownload != nil {
 		return
 	}
+	m.pendingPlugin = nil
 	m.pluginPackageForm = packageForm
 	m.node("plugin-type-mcp").SetAttribute("aria-pressed", strconv.FormatBool(!packageForm))
 	m.node("plugin-type-package").SetAttribute("aria-pressed", strconv.FormatBool(packageForm))
@@ -41,6 +42,7 @@ func (m *Mod) selectPluginType(packageForm bool) {
 }
 
 func (m *Mod) closePluginForm() {
+	m.pendingPlugin = nil
 	if m.pluginDownload != nil {
 		m.pluginDownload()
 		m.pluginDownload = nil
@@ -52,10 +54,27 @@ func (m *Mod) savePluginForm() {
 	if m.pluginDownload != nil {
 		return
 	}
+	if p := m.pendingPlugin; p != nil {
+		m.pendingPlugin = nil
+		ctx, cancel := context.WithCancel(context.Background())
+		m.pluginDownload = cancel
+		m.pluginDownloadID++
+		id := m.pluginDownloadID
+		m.setPluginDownloading(true)
+		go func() {
+			defer cancel()
+			defs, err := runPlugin(ctx, pluginJob{Script: p.Script})
+			if err == nil {
+				err = json.Unmarshal([]byte(defs), &p.Script.Definitions)
+			}
+			m.submit(workerResult{kind: "plugin-ready", request: id, plugin: *p, err: err})
+		}()
+		return
+	}
 	if m.pluginPackageForm {
 		address := strings.TrimSpace(m.controlValue("plugin-url"))
 		if address == "" {
-			m.setPluginStatus("plugin-form-status", "请填写插件包地址。")
+			m.setPluginStatus("plugin-form-status", m.tr("plugins.urlRequired"))
 			return
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -63,7 +82,7 @@ func (m *Mod) savePluginForm() {
 		m.pluginDownloadID++
 		request := m.pluginDownloadID
 		m.setPluginDownloading(true)
-		m.setPluginStatus("plugin-form-status", "正在下载插件…")
+		m.setPluginStatus("plugin-form-status", m.tr("plugins.downloading"))
 		go func() {
 			defer cancel()
 			plugin, err := installPlugin(ctx, m.download, address)
@@ -74,17 +93,19 @@ func (m *Mod) savePluginForm() {
 	name := strings.TrimSpace(m.controlValue("mcp-name"))
 	address := strings.TrimSpace(m.controlValue("mcp-url"))
 	if name == "" || address == "" {
-		m.setPluginStatus("plugin-form-status", "请填写 MCP 名称和地址。")
+		m.setPluginStatus("plugin-form-status", m.tr("plugins.mcpRequired"))
 		return
 	}
 	parsed, err := url.Parse(address)
-	if err != nil || parsed.Hostname() == "" || parsed.Scheme != "https" && parsed.Scheme != "http" {
-		m.setPluginStatus("plugin-form-status", "请输入有效的 HTTP 或 HTTPS 地址。")
+	var argv []string
+	stdio := !mobileHost() && json.Unmarshal([]byte(address), &argv) == nil && len(argv) > 0 && argv[0] != ""
+	if !stdio && (err != nil || parsed.Hostname() == "" || parsed.Scheme != "https" && parsed.Scheme != "http") {
+		m.setPluginStatus("plugin-form-status", m.tr("plugins.mcpInvalid"))
 		return
 	}
 	for _, plugin := range m.settings.Plugins {
 		if plugin.MCPURL != "" && plugin.Name == name {
-			m.setPluginStatus("plugin-form-status", "已存在同名 MCP 插件。")
+			m.setPluginStatus("plugin-form-status", m.tr("plugins.duplicate"))
 			return
 		}
 	}
@@ -93,9 +114,9 @@ func (m *Mod) savePluginForm() {
 
 func (m *Mod) setPluginDownloading(downloading bool) {
 	button := m.node("save-plugin")
-	label := "添加并启动"
+	label := m.tr("plugins.addAndStart")
 	if m.pluginPackageForm {
-		label = "安装插件包"
+		label = m.tr("plugins.installPackage")
 	}
 	button.SetText(label)
 	for _, id := range []string{"save-plugin", "plugin-type-mcp", "plugin-type-package", "plugin-url"} {
@@ -115,7 +136,32 @@ func (m *Mod) applyPlugin(result workerResult) {
 	m.pluginDownload = nil
 	m.setPluginDownloading(false)
 	if result.err != nil {
-		m.setPluginStatus("plugin-form-status", "安装失败："+result.err.Error())
+		m.setPluginStatus("plugin-form-status", m.tr("plugins.installFailed", result.err))
+		return
+	}
+	if result.kind == "plugin" && result.plugin.Script != nil {
+		m.pendingPlugin = &result.plugin
+		p := result.plugin.Script.Permissions
+		var access []string
+		if p.Read {
+			access = append(access, m.tr("plugins.permission.read"))
+		}
+		if p.Write {
+			access = append(access, m.tr("plugins.permission.write"))
+		}
+		if p.Network {
+			access = append(access, m.tr("plugins.permission.network"))
+		}
+		if p.Shell {
+			access = append(access, "shell")
+		}
+		description := m.tr("plugins.permission.jsOnly")
+		if len(access) > 0 {
+			description = strings.Join(access, m.tr("plugins.permission.separator"))
+		}
+		m.setPluginStatus("plugin-form-status", m.tr("plugins.permission.summary", result.plugin.Name, description))
+		m.node("save-plugin").SetText(m.tr("plugins.trustInstall"))
+		m.node("plugin-url").SetAttribute("disabled", "")
 		return
 	}
 	m.addPlugin(result.plugin)
@@ -130,8 +176,12 @@ func (m *Mod) addPlugin(plugin Plugin) {
 	} else {
 		plugins = append(plugins, plugin)
 	}
+	if err := checkPluginCommands(plugins); err != nil {
+		m.setPluginStatus("plugin-form-status", err.Error())
+		return
+	}
 	if err := m.savePlugins(plugins); err != nil {
-		m.setPluginStatus("plugin-form-status", "保存失败："+err.Error())
+		m.setPluginStatus("plugin-form-status", m.tr("save.failed", err))
 		return
 	}
 	m.discoverPluginTools(plugin, false)
@@ -161,8 +211,12 @@ func (m *Mod) togglePlugin(key string) {
 	}
 	plugins := slices.Clone(m.settings.Plugins)
 	plugins[index].Enabled = !plugins[index].Enabled
+	if err := checkPluginCommands(plugins); err != nil {
+		m.setPluginStatus("plugin-status", err.Error())
+		return
+	}
 	if err := m.savePlugins(plugins); err != nil {
-		m.setPluginStatus("plugin-status", "保存失败："+err.Error())
+		m.setPluginStatus("plugin-status", m.tr("save.failed", err))
 		return
 	}
 	m.discoverPluginTools(plugins[index], false)
@@ -177,7 +231,7 @@ func (m *Mod) deletePlugin(key string) {
 	}
 	plugins := slices.Delete(slices.Clone(m.settings.Plugins), index, index+1)
 	if err := m.savePlugins(plugins); err != nil {
-		m.setPluginStatus("plugin-status", "保存失败："+err.Error())
+		m.setPluginStatus("plugin-status", m.tr("save.failed", err))
 		return
 	}
 	m.stopPluginDiscovery(key)
@@ -214,30 +268,35 @@ func (m *Mod) discoverPluginTools(plugin Plugin, atStartup bool) {
 	m.pluginDiscoveries[key] = pluginDiscovery{request: request, cancel: cancel}
 	go func() {
 		defer cancel()
-		var tools []tool
-		var failures []error
-		for _, server := range servers {
-			if ctx.Err() != nil {
-				return
-			}
-			serverCtx, stop := context.WithTimeout(ctx, time.Minute)
-			client := newMCPClient()
-			if atStartup && runtime.GOOS == "ios" {
-				client.http.Transport = startupMCPTransport()
-			}
-			found, err := client.listTools(serverCtx, server.url)
-			stop()
-			if err != nil {
-				failures = append(failures, fmt.Errorf("%s：%w", server.name, err))
-				continue
-			}
-			for _, entry := range found {
-				entry.Server, entry.URL = server.name, server.url
-				tools = append(tools, entry)
-			}
-		}
-		m.submit(workerResult{kind: "plugin-tools", id: key, request: request, tools: tools, err: errors.Join(failures...)})
+		tools, err := discoverServerTools(ctx, servers, atStartup)
+		m.submit(workerResult{kind: "plugin-tools", id: key, request: request, tools: tools, err: err})
 	}()
+}
+
+func discoverServerTools(ctx context.Context, servers []pluginServer, atStartup bool) ([]tool, error) {
+	var tools []tool
+	var failures []error
+	for _, server := range servers {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		serverCtx, stop := context.WithTimeout(ctx, time.Minute)
+		client := newMCPClient()
+		if atStartup && runtime.GOOS == "ios" {
+			client.http.Transport = startupMCPTransport()
+		}
+		found, err := client.listTools(serverCtx, server.url)
+		stop()
+		if err != nil {
+			failures = append(failures, appError("error.pluginServer", server.name, err))
+			continue
+		}
+		for _, entry := range found {
+			entry.Server, entry.URL = server.name, server.url
+			tools = append(tools, entry)
+		}
+	}
+	return tools, errors.Join(failures...)
 }
 
 func (m *Mod) stopPluginDiscovery(key string) {
@@ -252,6 +311,6 @@ func (m *Mod) applyPluginTools(result workerResult) {
 	if !ok || state.request != result.request {
 		return
 	}
-	m.pluginDiscoveries[result.id] = pluginDiscovery{tools: result.tools, err: result.err}
+	m.pluginDiscoveries[result.id] = pluginDiscovery{request: state.request, tools: result.tools, err: result.err}
 	m.renderPlugins()
 }

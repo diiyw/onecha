@@ -30,6 +30,7 @@ public final class OnechaHost {
 	private static final int KIND_SECRET_SET = 4;
 	private static final int KIND_SECRET_DELETE = 5;
 	private static final int KIND_FILES_DIR = 6;
+	private static final int KIND_INSTALL_UPDATE = 7;
 
 	private static final int REQUEST_PICK = 4107;
 	private static final int MAX_PICK_BYTES = 16 * 1024 * 1024;
@@ -41,6 +42,7 @@ public final class OnechaHost {
 	private static long handledSequence = 0;
 	private static long pendingSequence = 0;
 	private static boolean busy = false;
+	private static String updatePayload;
 
 	private OnechaHost() {}
 
@@ -80,10 +82,29 @@ public final class OnechaHost {
 			case KIND_SECRET_DELETE:
 				secret(sequence, kind, OnechaNative.hostCommandText());
 				break;
+			case KIND_INSTALL_UPDATE:
+				startUpdate(sequence, OnechaNative.hostCommandText());
+				break;
 			default:
 				OnechaNative.hostComplete(sequence, 1, "unknown host command", null, 0);
 				break;
 		}
+	}
+
+	private static void startUpdate(long sequence, String payload) {
+		if (OnechaUpdater.needsPermission(activity)) {
+			updatePayload = payload;
+			busy = true;
+			try {
+				OnechaUpdater.requestPermission(activity);
+			} catch (RuntimeException error) {
+				updatePayload = null;
+				busy = false;
+				OnechaNative.hostComplete(sequence, 1, error.toString(), null, 0);
+			}
+			return;
+		}
+		OnechaUpdater.start(activity, worker, sequence, payload);
 	}
 
 	private static void startPick(String type) {
@@ -106,6 +127,17 @@ public final class OnechaHost {
 
 	/** Delivers the picker result. Called from MainActivity.onActivityResult. */
 	public static boolean onActivityResult(int requestCode, int resultCode, Intent data) {
+		if (requestCode == OnechaUpdater.REQUEST_INSTALL_PERMISSION) {
+			String payload = updatePayload;
+			updatePayload = null;
+			busy = false;
+			if (payload != null && !OnechaUpdater.needsPermission(activity)) {
+				OnechaUpdater.start(activity, worker, pendingSequence, payload);
+			} else if (payload != null) {
+				OnechaNative.hostComplete(pendingSequence, 1, activity.getString(R.string.update_permission_required), null, 0);
+			}
+			return true;
+		}
 		if (requestCode != REQUEST_PICK) return false;
 		busy = false;
 		final long sequence = pendingSequence;

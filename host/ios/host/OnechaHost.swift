@@ -13,6 +13,7 @@ final class OnechaHost: NSObject, UIDocumentPickerDelegate {
 	private static let kindSecretGet: UInt64 = 3
 	private static let kindSecretSet: UInt64 = 4
 	private static let kindSecretDelete: UInt64 = 5
+	private static let kindOpenUpdate: UInt64 = 8
 
 	private static let maxPickBytes = 16 * 1024 * 1024
 	private static let keychainService = "onecha.secrets"
@@ -55,6 +56,15 @@ final class OnechaHost: NSObject, UIDocumentPickerDelegate {
 			let payload = Self.commandText()
 			queue.async { [weak self] in
 				self?.secret(sequence: sequence, kind: kind, payload: payload)
+			}
+		case Self.kindOpenUpdate:
+			guard let url = URL(string: Self.commandText()),
+			      url.scheme == "https" || url.scheme == "itms-services" else {
+				Self.complete(sequence, status: 1, text: "Invalid update URL")
+				return
+			}
+			UIApplication.shared.open(url) { opened in
+				Self.complete(sequence, status: opened ? 0 : 1, text: opened ? "" : "Could not open the update URL")
 			}
 		default:
 			Self.complete(sequence, status: 1, text: "unknown host command")

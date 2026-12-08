@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -23,35 +22,40 @@ import (
 // Each conversation has its own file. Drafts, picked files and a running reply
 // stay with their conversation while the user browses another one.
 type conversation struct {
-	id       string
-	Updated  time.Time
-	Messages []message
-	deleted  bool
-	draft    string
-	pending  []attachment
-	cancel   context.CancelFunc
-	answer   int
+	id         string
+	Updated    time.Time
+	Messages   []message
+	deleted    bool
+	draft      string
+	pending    []attachment
+	cancel     context.CancelFunc
+	approval   *toolApproval
+	retry      *retryConfirmation
+	answer     int
+	roundStart int
 }
 
-const chatHistoryVersion = 1
+const chatHistoryVersion = 2
 
-// chatRecord is one line in a conversation's JSONL file. Reasoning gets its
-// own record so it can be rendered and evolved independently from the answer.
+// Each timeline part gets a JSONL record in display order and shares the ID
+// of its parent message.
 type chatRecord struct {
-	Type         string       `json:"type"`
-	Version      int          `json:"version,omitempty"`
-	ID           string       `json:"id,omitempty"`
-	Updated      time.Time    `json:"updated,omitempty"`
-	Draft        string       `json:"draft,omitempty"`
-	PendingFiles []attachment `json:"pendingFiles,omitempty"`
-	Role         string       `json:"role,omitempty"`
-	Text         string       `json:"text,omitempty"`
-	Files        []attachment `json:"files,omitempty"`
-	Pending      bool         `json:"pending,omitempty"`
-	Error        string       `json:"error,omitempty"`
+	Resource     bool           `json:"resource,omitempty"`
+	Type         string         `json:"type"`
+	Version      int            `json:"version,omitempty"`
+	ID           string         `json:"id,omitempty"`
+	Updated      time.Time      `json:"updated,omitempty"`
+	Draft        string         `json:"draft,omitempty"`
+	PendingFiles []attachment   `json:"pendingFiles,omitempty"`
+	Role         string         `json:"role,omitempty"`
+	Text         string         `json:"text,omitempty"`
+	Tool         *toolActivity  `json:"tool,omitempty"`
+	Tools        []toolActivity `json:"tools,omitempty"` // Version 1.
+	Files        []attachment   `json:"files,omitempty"`
+	Error        string         `json:"error,omitempty"`
 }
 
-func (c *conversation) title() string {
+func (c *conversation) title(language uiLanguage) string {
 	for _, msg := range c.Messages {
 		if msg.Role == "user" {
 			if title := strings.Join(strings.Fields(msg.Text), " "); title != "" {
@@ -66,7 +70,7 @@ func (c *conversation) title() string {
 			}
 		}
 	}
-	return "新聊天"
+	return language.text("history.new")
 }
 
 func (s *store) historyDir() string {
@@ -111,12 +115,12 @@ func (s *store) loadChat(id, path string) (*conversation, error) {
 	defer file.Close()
 
 	chat := &conversation{id: id}
-	reasoning := make(map[string]string)
+	messageParts := make(map[string][]messagePart)
 	messageIDs := make(map[string]int)
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(make([]byte, 4096), 64<<20)
 	line := 0
-	meta := false
+	version := 0
 	for scanner.Scan() {
 		line++
 		text := strings.TrimSpace(scanner.Text())
@@ -125,45 +129,88 @@ func (s *store) loadChat(id, path string) (*conversation, error) {
 		}
 		var record chatRecord
 		if err := json.Unmarshal([]byte(text), &record); err != nil {
-			return nil, fmt.Errorf("第 %d 行无法解析：%w", line, err)
+			return nil, appError("error.historyParse", line, err)
 		}
 		switch record.Type {
 		case "meta":
-			if meta || record.Version != chatHistoryVersion {
-				return nil, fmt.Errorf("第 %d 行的聊天记录版本不受支持", line)
+			if version != 0 || (record.Version != 1 && record.Version != chatHistoryVersion) {
+				return nil, appError("error.historyVersion", line)
 			}
-			meta = true
+			version = record.Version
 			chat.Updated = record.Updated
 			chat.draft = record.Draft
 			chat.pending = record.PendingFiles
-		case "reasoning":
+		case partReasoning, partText, partTool:
 			if record.ID == "" {
-				return nil, fmt.Errorf("第 %d 行缺少思考内容 ID", line)
+				return nil, appError("error.historyID", line)
 			}
-			reasoning[record.ID] += record.Text
+			parts := messageParts[record.ID]
+			if version == 1 && record.Type == partReasoning && len(parts) > 0 {
+				// Version 1 treats repeated reasoning records as fragments of one thought.
+				parts[len(parts)-1].text += record.Text
+				continue
+			}
+			part := messagePart{kind: record.Type, text: record.Text}
+			if record.Type == partTool {
+				if record.Tool == nil {
+					return nil, appError("error.historyTool", line)
+				}
+				part.tool = *record.Tool
+			}
+			messageParts[record.ID] = append(parts, part)
 		case "message":
 			if record.ID == "" || record.Role == "" {
-				return nil, fmt.Errorf("第 %d 行缺少消息字段", line)
+				return nil, appError("error.historyFields", line)
+			}
+			if record.Role == "system" && len(chat.Messages) > 0 {
+				previous := &chat.Messages[len(chat.Messages)-1]
+				if previous.Role == "assistant" && !previous.Resource {
+					if activity, ok := legacyToolNotice(record.Text); ok {
+						previous.Parts = append(previous.Parts, messagePart{kind: partTool, tool: activity})
+						continue
+					}
+				}
 			}
 			messageIDs[record.ID] = len(chat.Messages)
-			chat.Messages = append(chat.Messages, message{
-				Role: record.Role, Text: record.Text, Files: record.Files,
-				Pending: record.Pending, Error: record.Error,
-			})
+			msg := message{
+				Resource: record.Resource, Role: record.Role, Text: record.Text, Files: record.Files,
+				Error: record.Error,
+			}
+			for _, activity := range record.Tools {
+				msg.Parts = append(msg.Parts, messagePart{kind: partTool, tool: activity})
+			}
+			chat.Messages = append(chat.Messages, msg)
 		default:
-			return nil, fmt.Errorf("第 %d 行的记录类型无效：%q", line, record.Type)
+			return nil, appError("error.historyRecord", line, record.Type)
 		}
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, err
 	}
-	if !meta {
-		return nil, errors.New("聊天记录缺少 meta 行")
+	if version == 0 {
+		return nil, appError("error.historyMetadata")
 	}
 	for id, index := range messageIDs {
-		chat.Messages[index].Reasoning = reasoning[id]
+		msg := &chat.Messages[index]
+		msg.Parts = append(messageParts[id], msg.Parts...)
 	}
 	return chat, nil
+}
+
+// Earlier versions stored tool results as system messages in the form name：output.
+func legacyToolNotice(text string) (toolActivity, bool) {
+	name, output, found := strings.Cut(text, "：")
+	if !found || name == "" || strings.ContainsFunc(name, invalidToolNameRune) {
+		return toolActivity{}, false
+	}
+	status := toolComplete
+	switch {
+	case strings.HasSuffix(output, "工具调用失败："+errToolDenied.Error()):
+		status = toolDenied
+	case strings.HasPrefix(output, "工具调用失败："), strings.Contains(output, "\n工具调用失败："), output == "未知工具："+name:
+		status = toolFailed
+	}
+	return toolActivity{Name: name, Status: status, Output: output}, true
 }
 
 func (chat *conversation) records() []chatRecord {
@@ -173,12 +220,19 @@ func (chat *conversation) records() []chatRecord {
 	}}
 	for index, msg := range chat.Messages {
 		id := strconv.Itoa(index)
-		if msg.Reasoning != "" {
-			records = append(records, chatRecord{Type: "reasoning", ID: id, Text: msg.Reasoning})
+		for _, part := range msg.Parts {
+			if part.kind == partReasoning && strings.TrimSpace(part.text) == "" {
+				continue
+			}
+			record := chatRecord{Type: part.kind, ID: id, Text: part.text}
+			if part.kind == partTool {
+				record.Tool = &part.tool
+			}
+			records = append(records, record)
 		}
 		records = append(records, chatRecord{
-			Type: "message", ID: id, Role: msg.Role, Text: msg.Text,
-			Files: msg.Files, Pending: msg.Pending, Error: msg.Error,
+			Type: "message", ID: id, Resource: msg.Resource, Role: msg.Role, Text: msg.Text,
+			Files: msg.Files, Error: msg.Error,
 		})
 	}
 	return records
@@ -223,7 +277,7 @@ func (m *Mod) loadHistory() {
 	var err error
 	m.chats, err = m.store.loadHistory()
 	if err != nil {
-		m.historyError("部分聊天记录读取失败：" + err.Error())
+		m.historyError(m.tr("history.readFailed", err))
 	}
 	m.renderHistory()
 }
@@ -236,7 +290,7 @@ func (m *Mod) historyError(text string) {
 
 func (m *Mod) saveChat(chat *conversation) {
 	if err := m.store.saveChat(chat); err != nil {
-		m.historyError("聊天记录保存失败：" + err.Error())
+		m.historyError(m.tr("history.saveFailed", err))
 	}
 }
 
@@ -268,27 +322,28 @@ func (m *Mod) renderHistory() {
 	query := m.historyQuery
 	found := false
 	for _, c := range m.chats {
-		title := c.title()
+		title := c.title(m.settings.Language)
 		if query != "" && !strings.Contains(strings.ToLower(title), query) && !c.matchesHistory(query) {
 			continue
 		}
 		found = true
-		group, timestamp := historyDate(c.Updated.In(today.Location()), today)
+		group, timestamp := historyDate(c.Updated.In(today.Location()), today, m.settings.Language)
 		row := m.template("tpl-history").Clone()
 		row.SetAttribute("id", "history-row-"+c.id)
 		open := m.child(row, "history-open")
 		open.SetAttribute("id", "chat-"+c.id)
-		open.SetAttribute("aria-label", "打开聊天 "+title)
+		open.SetAttribute("aria-label", m.tr("history.openNamed", title))
 		m.child(row, "history-title").SetText(title)
 		preview := m.child(row, "history-preview")
 		preview.SetAttribute("id", "history-preview-"+c.id)
-		preview.SetText(c.historyPreview())
+		preview.SetText(c.historyPreview(m.settings.Language))
 		m.child(row, "history-time").SetText(timestamp)
 		deleteID := "history-delete-" + c.id
 		open.SetAttribute("aria-controls", deleteID)
 		remove := m.child(row, "history-delete")
 		remove.SetAttribute("id", deleteID)
-		remove.SetAttribute("aria-label", "删除聊天 "+title)
+		remove.SetText(m.tr("delete"))
+		remove.SetAttribute("aria-label", m.tr("history.deleteNamed", title))
 		if c == m.active {
 			row.SetAttribute("class", "history-item current")
 			open.SetAttribute("aria-current", "true")
@@ -300,24 +355,24 @@ func (m *Mod) renderHistory() {
 	empty := m.node("history-empty")
 	empty.SetHidden(found)
 	if query == "" {
-		empty.SetText("暂无聊天记录")
+		empty.SetText(m.tr("history.empty"))
 	} else {
-		empty.SetText("未找到匹配的聊天")
+		empty.SetText(m.tr("history.noMatches"))
 	}
 }
 
-func historyDate(updated, today time.Time) (group, label string) {
+func historyDate(updated, today time.Time, language uiLanguage) (group, label string) {
 	switch {
 	case updated.IsZero():
 		return "earlier", ""
 	case !updated.Before(today):
 		return "today", updated.Format("15:04")
 	case !updated.Before(today.AddDate(0, 0, -1)):
-		return "yesterday", "昨天 " + updated.Format("15:04")
+		return "yesterday", language.text("history.yesterdayAt", updated.Format("15:04"))
 	case updated.Year() == today.Year():
-		return "earlier", updated.Format("1月2日")
+		return "earlier", updated.Format(language.text("history.date"))
 	default:
-		return "earlier", updated.Format("2006/01/02")
+		return "earlier", updated.Format(language.text("history.dateWithYear"))
 	}
 }
 
@@ -326,7 +381,7 @@ func (c *conversation) matchesHistory(query string) bool {
 		if msg.Role != "user" && msg.Role != "assistant" {
 			continue
 		}
-		if strings.Contains(strings.ToLower(msg.Text), query) {
+		if strings.Contains(strings.ToLower(msg.plainText()), query) {
 			return true
 		}
 		for _, file := range msg.Files {
@@ -338,17 +393,17 @@ func (c *conversation) matchesHistory(query string) bool {
 	return false
 }
 
-func (c *conversation) historyPreview() string {
+func (c *conversation) historyPreview(language uiLanguage) string {
 	for i := len(c.Messages) - 1; i >= 0; i-- {
 		msg := c.Messages[i]
 		if msg.Role != "user" && msg.Role != "assistant" {
 			continue
 		}
-		text := msg.Text
+		text := msg.plainText()
 		if before, _, hasCode := strings.Cut(text, "```"); hasCode {
 			text = strings.TrimSpace(before)
 			if text == "" {
-				return "代码片段"
+				return language.text("history.code")
 			}
 		}
 		text = strings.Join(strings.Fields(text), " ")
@@ -432,13 +487,17 @@ func (m *Mod) handleHistoryInput(event module.Input) bool {
 
 func (m *Mod) setHistorySwipeOffset(id string, offset float32) {
 	row := m.node("chat-" + id)
-	m.node("history-delete-" + id).SetHidden(offset == 0)
+	remove := m.node("history-delete-" + id)
+	remove.SetHidden(offset == 0)
 	row.SetAttribute("aria-expanded", strconv.FormatBool(offset > 0 && m.historySwipe.openID == id))
 	if offset == 0 {
 		row.RemoveAttribute("style")
+		remove.RemoveAttribute("style")
 		return
 	}
-	row.SetAttribute("style", "left: "+strconv.FormatFloat(-float64(offset), 'f', -1, 32)+"px")
+	width := strconv.FormatFloat(float64(offset), 'f', -1, 32) + "px"
+	row.SetAttribute("style", "left: -"+width)
+	remove.SetAttribute("style", "width: "+width)
 }
 
 func (m *Mod) resetHistorySwipe() {
@@ -462,7 +521,7 @@ func (m *Mod) deleteChat(id string) {
 		return
 	}
 	if err := m.store.deleteChat(id); err != nil {
-		m.historyError("聊天记录删除失败：" + err.Error())
+		m.historyError(m.tr("history.deleteFailed", err))
 		return
 	}
 	chat.deleted = true
@@ -480,6 +539,7 @@ func (m *Mod) deleteChat(id string) {
 		m.active = m.blank
 		m.answerView = nil
 		clear(m.reasoningViews)
+		clear(m.toolViews)
 		m.node("transcript").Clear()
 		m.node("empty").SetHidden(len(m.active.Messages) > 0)
 		m.setPrompt(m.active.draft)
@@ -498,13 +558,12 @@ func (m *Mod) openChat(c *conversation) {
 	m.active = c
 	m.answerView = nil
 	clear(m.reasoningViews)
+	clear(m.toolViews)
 	m.node("transcript").Clear()
 	m.node("empty").SetHidden(len(c.Messages) > 0)
 	for i, msg := range c.Messages {
-		streaming := c.cancel != nil && c.answer == i
-		msg.Pending = streaming && msg.Pending
 		v := m.appendMessage(msg)
-		if streaming {
+		if c.cancel != nil && c.answer == i {
 			m.answerView = v
 		}
 	}

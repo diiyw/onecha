@@ -3,7 +3,6 @@ package chat
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -29,7 +28,7 @@ func dialWhileAuthorizing(ctx context.Context, dial func(context.Context, string
 		return conn, err
 	}
 
-	timeout := fmt.Errorf("连接未建立。如使用局域网服务器，请在系统设置中允许 Onecha 访问局域网：%w", err)
+	timeout := appError("error.mcpLocalNetwork", err)
 	wait, cancel := context.WithTimeoutCause(ctx, 30*time.Second, timeout)
 	defer cancel()
 	retry := time.NewTicker(time.Second)

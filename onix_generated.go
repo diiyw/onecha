@@ -2,6 +2,7 @@
 package main
 
 import (
+	mod0 "github.com/diiyw/onecha/resources/chat"
 	onix "github.com/onix-engine/onix"
 	graphics "github.com/onix-engine/onix/graphics"
 	graphicspng "github.com/onix-engine/onix/graphics/codec/png"
@@ -9,7 +10,6 @@ import (
 	project "github.com/onix-engine/onix/project"
 	windowpng "github.com/onix-engine/onix/window/codec/png"
 	iofs "io/fs"
-	mod0 "onecha.local/app/resources/chat"
 )
 
 func OnixRegistry() (module.Registry, error) {

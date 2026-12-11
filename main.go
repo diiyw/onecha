@@ -6,7 +6,7 @@ import (
 	"github.com/onix-engine/onix/project"
 )
 
-var textEditingWorld *ecs.World
+var hostApp *onix.App
 
 func main() {
 	plan, source, err := project.OpenModuleProject()
@@ -14,7 +14,7 @@ func main() {
 		panic(err)
 	}
 	app := onix.NewApp()
-	textEditingWorld = app.World
+	hostApp = app
 	registry, err := OnixRegistry()
 	if err != nil {
 		panic(err)

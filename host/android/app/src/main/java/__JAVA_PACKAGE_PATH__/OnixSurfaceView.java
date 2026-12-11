@@ -5,6 +5,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Rect;
 import android.os.Build;
+import android.os.LocaleList;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.Selection;
@@ -27,6 +28,7 @@ import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 
 import java.text.BreakIterator;
+import java.util.Locale;
 
 public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.Callback, Choreographer.FrameCallback {
     private static final long TEXT_INPUT_ACTIVE = 1L;
@@ -47,6 +49,8 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
     private boolean surfaceReady;
     private boolean resumed;
     private boolean frameScheduled;
+    private int keyboardOverlap;
+    private float reportedKeyboardFraction;
     private long textInputConfig = Long.MIN_VALUE;
     private EditorConnection currentInputConnection;
     private final OnixMouseInput mouseInput = new OnixMouseInput();
@@ -152,6 +156,7 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
         } else {
             NativeBridge.resize(width, height);
         }
+        reportedKeyboardFraction = -1;
         scheduleFrame();
     }
 
@@ -169,6 +174,11 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
         if (!resumed || !surfaceReady || !started) {
             return;
         }
+        float fraction = Math.min(1f, (float)keyboardOverlap / Math.max(1, getHeight()));
+        if (fraction != reportedKeyboardFraction) {
+            OnechaNative.setKeyboardOverlap(fraction);
+            reportedKeyboardFraction = fraction;
+        }
         NativeBridge.update();
         OnechaHost.sync();
         final long nextTextInputConfig = NativeBridge.textInputConfig();
@@ -179,6 +189,10 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
             currentInputConnection.syncSelection();
         }
         scheduleFrame();
+    }
+
+    void setKeyboardOverlap(int pixels) {
+        keyboardOverlap = pixels;
     }
 
     public void onResume() {
@@ -291,8 +305,13 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
         }
         EditorConnection editor = currentInputConnection;
         final int kind = (int)((textInputConfig >> 2) & 0x3);
+        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI;
         if (editor.password) {
-            outAttrs.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD;
+            outAttrs.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+            // API keys use Latin letters, digits and punctuation.
+            outAttrs.imeOptions |= EditorInfo.IME_FLAG_FORCE_ASCII;
+            outAttrs.hintLocales = new LocaleList(Locale.ENGLISH);
         } else if (kind == TEXT_INPUT_KIND_DECIMAL || kind == TEXT_INPUT_KIND_INTEGER) {
             outAttrs.inputType = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED;
             if (kind == TEXT_INPUT_KIND_DECIMAL) {
@@ -304,7 +323,6 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
                 outAttrs.inputType |= InputType.TYPE_TEXT_FLAG_MULTI_LINE;
             }
         }
-        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI;
         outAttrs.imeOptions |= editor.multiline ? EditorInfo.IME_FLAG_NO_ENTER_ACTION : EditorInfo.IME_ACTION_DONE;
         outAttrs.initialSelStart = editor.selectionStart();
         outAttrs.initialSelEnd = editor.selectionEnd();

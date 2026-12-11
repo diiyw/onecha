@@ -6,6 +6,7 @@
 uint64_t OnixHostCommand(void);
 int OnixHostTextEditFlags(void);
 int OnixHostTextEditValue(uint16_t *buffer, int capacity);
+void OnixHostSetKeyboardOverlap(float fraction);
 int OnixHostCommandText(char *buffer, int capacity);
 void OnixHostComplete(uint64_t sequence, int status, const char *text, const char *data, int length);
 
@@ -34,6 +35,13 @@ __JNI_PACKAGE_PREFIX__OnechaNative_textEditFlags(JNIEnv *env, jclass clazz) {
 	(void)env;
 	(void)clazz;
 	return (jint)OnixHostTextEditFlags();
+}
+
+JNIEXPORT void JNICALL
+__JNI_PACKAGE_PREFIX__OnechaNative_setKeyboardOverlap(JNIEnv *env, jclass clazz, jfloat fraction) {
+	(void)env;
+	(void)clazz;
+	OnixHostSetKeyboardOverlap(fraction);
 }
 
 JNIEXPORT jstring JNICALL

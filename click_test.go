@@ -895,6 +895,20 @@ func TestRealTapAtCoordinates(t *testing.T) {
 	if !isHidden(t, world, page, "provider-status") {
 		t.Fatal("the empty form status should be hidden")
 	}
+	tap("api-key")
+	keyField, ok := htmlui.ControlByID(world, page, "api-key")
+	if config := state.TextInputConfig(); !ok || !config.Active || config.Kind != input.TextInputText {
+		t.Fatal("API key did not request a text keyboard")
+	}
+	if field := world.GetRef[ui.TextField](keyField); field == nil || !field.Focused || !field.Password {
+		t.Fatal("API key did not focus a masked text field")
+	}
+	const sampleKey = "sk-Test_29.a+/="
+	state.CommitText(sampleKey)
+	frame()
+	if htmlui.ControlValue(world, keyField) != sampleKey {
+		t.Fatal("API key did not preserve letters, digits and punctuation")
+	}
 	tap("save-provider")
 	if isHidden(t, world, page, "provider-status") || position("provider-status") >= position("save-provider") {
 		t.Fatal("a validation message should appear above the save button")

@@ -13,6 +13,53 @@ import (
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
+func TestProviderSheetFollowsKeyboard(t *testing.T) {
+	h := newDragHarness(t)
+	h.click("settings-scrim")
+	h.click("model-trigger")
+	h.click("pick-model-custom")
+	bounds := func(id string) htmlui.Rect {
+		t.Helper()
+		node, _ := htmlui.NodeByID(h.world, h.page, id)
+		box, ok := node.Bounds()
+		if !ok {
+			t.Fatal("missing layout for", id)
+		}
+		return box
+	}
+	field, _ := htmlui.ControlByID(h.world, h.page, "base-url")
+	htmlui.SetControlValue(h.world, field, "https://example.com")
+	h.world.InsertResource(&scene.InputFocus{Keyboard: field})
+	initialSheet, initialSave := bounds("drawer"), bounds("save-provider")
+	for _, overlap := range []float32{0.4, 0.5, 0, 0.4, 0} {
+		if err := resizePageForKeyboard(h.world, 900, overlap); err != nil {
+			t.Fatal(err)
+		}
+		h.pump()
+		sheet, save := bounds("drawer"), bounds("save-provider")
+		bottom := float32(900) * (1 - overlap)
+		if sheet.Y+sheet.Height != bottom || sheet.Width != initialSheet.Width ||
+			save.Y+save.Height > bottom || save.Height != initialSave.Height {
+			t.Fatalf("overlap %v: sheet %+v, save %+v, visible bottom %v", overlap, sheet, save, bottom)
+		}
+		if overlap == 0 && (sheet != initialSheet || save != initialSave) {
+			t.Fatal("sheet did not return to its original position", sheet, save)
+		}
+		current, _ := htmlui.ControlByID(h.world, h.page, "base-url")
+		if current != field || htmlui.ControlValue(h.world, current) != "https://example.com" {
+			t.Fatal("resizing lost provider input")
+		}
+		if overlap > 0 {
+			content, _ := h.world.Get[htmlui.ScrollContent](field)
+			scroll, _ := h.world.Get[scene.UIScroll](content.Area)
+			top := content.Y + scroll.Position.Y()
+			if top < 0 || top+bounds("base-url").Height > scroll.ViewportSize.Y() {
+				t.Fatalf("focused field is clipped: field top %v, scroller %+v", top, scroll)
+			}
+		}
+	}
+}
+
 func TestPromptGrowsBeforeScrolling(t *testing.T) {
 	h := newDragHarness(t)
 	h.click("settings-scrim")

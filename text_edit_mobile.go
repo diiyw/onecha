@@ -18,10 +18,10 @@ import (
 )
 
 func focusedTextField() (*ui.TextField, ecs.Entity) {
-	world := textEditingWorld
-	if world == nil {
+	if hostApp == nil {
 		return nil, 0
 	}
+	world := hostApp.World
 	focus, ok := world.GetResource[*scene.InputFocus]()
 	if !ok || focus == nil {
 		return nil, 0
@@ -44,9 +44,9 @@ func OnixHostTextEditFlags() C.int {
 	if field.Password {
 		flags |= password
 	}
-	capture, ok := textEditingWorld.GetResource[*scene.InputCapture2D]()
+	capture, ok := hostApp.World.GetResource[*scene.InputCapture2D]()
 	if ok && capture != nil && capture.Receiver != 0 {
-		owner, _ := textEditingWorld.Get[html.FocusOwner](capture.Receiver)
+		owner, _ := hostApp.World.Get[html.FocusOwner](capture.Receiver)
 		if capture.Receiver == entity || owner.Entity == entity {
 			flags |= pressed
 		}

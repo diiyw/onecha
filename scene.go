@@ -14,6 +14,41 @@ import (
 // so clicks and keys are silently dropped.
 type Main struct{}
 
+func resizePageForKeyboard(world *ecs.World, viewportHeight int, overlap float32) error {
+	// A zero height makes the HTML surface follow the window again.
+	var height float32
+	if overlap > 0 {
+		height = max(1, float32(viewportHeight)*(1-overlap))
+	}
+	for _, surface := range world.Query[html.Surface]().All {
+		if surface.Ref().Height != height {
+			surface.Mut().Height = height
+		}
+	}
+	focus, _ := world.GetResource[*scene.InputFocus]()
+	if overlap == 0 || focus == nil || focus.Keyboard == 0 {
+		return nil
+	}
+	// Measure the focused field in the resized scroller before moving it into view.
+	if err := html.Sync(world); err != nil {
+		return err
+	}
+	content, ok := world.Get[html.ScrollContent](focus.Keyboard)
+	if !ok {
+		return nil
+	}
+	scroll := world.GetMut[scene.UIScroll](content.Area)
+	size, ok := world.Get[scene.Size2D](focus.Keyboard)
+	if !ok || scroll == nil || !scroll.Vertical {
+		return nil
+	}
+	visible := scroll.ViewportSize.Y()
+	offset := max(scroll.Position.Y(), -content.Y)
+	offset = min(offset, visible-content.Y-min(size.Height, visible))
+	scroll.Position[1] = min(0, max(visible-scroll.ContentSize.Y(), offset))
+	return nil
+}
+
 func (*Main) OnMessage(c *module.Context, message module.Message) error {
 	if message.Topic == module.InputTopic {
 		return c.Forward("chat", message)

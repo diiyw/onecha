@@ -12,10 +12,10 @@ button { cursor: pointer; padding: 0; }
 .icon { display: block; width: 20px; height: 20px; pointer-events: none; }
 
 #app { display: flex; flex-direction: column; width: 100%; height: 100%; }
-#toolbar { display: flex; flex: none; justify-content: flex-end; align-items: center; height: 52px; padding: 0 12px; }
-#theme-toggle { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent; }
-#theme-toggle:hover .icon { opacity: .75; }
-#theme-toggle:focus-visible { outline: 2px solid #749aff; outline-offset: -2px; }
+#toolbar { display: flex; flex: none; justify-content: space-between; align-items: center; height: 52px; padding: 0 12px; }
+.icon-action { display: flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent; }
+.icon-action:hover { background-color: #222836; }
+.icon-action:focus-visible { outline: 2px solid #749aff; outline-offset: -2px; }
 
 /* ---- messages ---- */
 /* Bind retained message visuals to the scroll area before the first reply overflows. */
@@ -29,8 +29,24 @@ button { cursor: pointer; padding: 0; }
 .message.assistant { align-items: flex-start; }
 .message.system { align-items: center; }
 .message-text { max-width: 100%; min-width: 0; overflow-wrap: break-word; line-height: 23px; }
-.message.user .message-text { max-width: 83%; padding: 10px 13px; border: 1px solid #3a518b; border-radius: 15px 15px 5px 15px; background-color: #293d70; color: #f2f5ff; }
+.emoji { width: 1em; height: 1em; vertical-align: middle; }
+.markdown .emoji-adjacent { white-space: pre-wrap; }
+.markdown pre .emoji-adjacent { white-space: pre; }
+.message.user { gap: 4px; }
+.message.user .message-text { max-width: 83%; padding: 10px 13px; border: 1px solid #3a518b; border-radius: 15px; background-color: #293d70; color: #f2f5ff; }
 .message.system .message-text { color: #a4aec3; font-size: 12px; line-height: 18px; white-space: pre-wrap; }
+.message-actions { display: flex; align-items: center; gap: 3px; }
+.message-action { display: flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; }
+.message-action .icon { width: 15px; height: 15px; }
+.message-action:hover { background-color: #232b3c; }
+.message-action:focus-visible, .message-editor button:focus-visible { outline: 2px solid #749aff; outline-offset: -2px; }
+.message-copy-status, .message-edit-status { color: #aab6cb; font-size: 12px; }
+.message-editor { display: flex; flex-direction: column; gap: 7px; width: 100%; padding: 10px; border: 1px solid #354769; border-radius: 15px; background-color: #1b2537; }
+.message-editor textarea { width: 100%; min-height: 46px; padding: 0 2px; border: 0; background: transparent; resize: none; line-height: 22px; overflow-y: auto; }
+.message-editor-buttons { display: flex; justify-content: flex-end; gap: 6px; }
+.message-editor-buttons button { height: 32px; padding: 0 10px; border-radius: 8px; font-size: 13px; }
+.message-edit-cancel { border: 1px solid #46536c; background-color: #263247; }
+.message-edit-cancel:hover { background-color: #303f58; }
 
 .message-disclosure { display: flex; flex-direction: column; align-items: flex-start; max-width: 100%; }
 .disclosure-toggle { display: flex; align-items: center; gap: 7px; max-width: 100%; height: 34px; border: 0; background: transparent; color: #b4bfd5; font-size: 12px; }
@@ -43,6 +59,11 @@ button { cursor: pointer; padding: 0; }
 @keyframes disclosure-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .disclosure-toggle .spinner { animation: none; } }
 .reasoning-content { max-width: 100%; padding-bottom: 6px; color: #aab6cb; font-size: 13px; line-height: 20px; overflow-wrap: break-word; }
+.tool-group, .tool-group-content { width: 100%; }
+.tool-group-content { padding-left: 14px; }
+.tool-group-toggle { color: #929bb1; font-size: 13px; }
+.tool-group-toggle[disabled] .chevron { display: none; }
+.tool-group-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tool-activity { width: 100%; }
 .tool-activity .disclosure-toggle { height: 36px; }
 .tool-indicator { flex: none; width: 8px; height: 8px; margin: 0 3px; border-radius: 4px; background-color: #8895ad; }
@@ -199,7 +220,7 @@ button:disabled { opacity: .45; }
 .picker-option .picker-label { line-height: 20px; }
 .picker-option .icon { width: 16px; height: 16px; flex: none; }
 
-/* ---- bottom drawer ---- */
+/* ---- history drawer and settings sheet ---- */
 #panel { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 23; }
 #settings-scrim { border: 0; border-radius: 0; position: absolute; left: 0; top: 0; width: 100%; height: 100%; background-color: rgba(4, 6, 10, .6); }
 /* The sheet is a fixed frame with its page scrollers inside it.
@@ -207,24 +228,24 @@ button:disabled { opacity: .45; }
    touch drag as soon as a contact moves inside a scroll viewport, so a bar
    living inside the scroller could never close the sheet. */
 #drawer { position: absolute; left: 0; bottom: 0; width: 100%; height: 82%; padding: 6px 0 0; display: flex; flex-direction: column; background-color: #12151c; border-top: 1px solid #232836; border-radius: 22px 22px 0 0; }
+#drawer.history-drawer { width: 86%; max-width: 360px; height: 100%; padding: 6px 20px 0 0; border-top: 0; border-right: 1px solid #232836; border-radius: 0 16px 16px 0; }
 /* Scrolls but shows no bar: overflow-y keeps the content reachable while
    scrollbar-width: none drops both the gutter and the painted thumb. Touch
    panning and the wheel both still work. */
-#drawer-scroll, #history-scroll, #providers-page, #plugins-page, #language-page, #about-page, .settings-form-scroll { flex: 1 1 auto; min-height: 0; padding: 0 14px 14px; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+#drawer-scroll, #history-scroll, #providers-page, #plugins-page, #chat-settings-page, #language-page, #about-page, .settings-form-scroll { flex: 1 1 auto; min-height: 0; padding: 0 14px 14px; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
 /* A <button> is required here: the engine only reports an element id for
    button/input/select/textarea, so a div could never start a drag. */
 #drawer-grab { display: flex; align-items: center; justify-content: center; width: 100%; height: 26px; flex: none; border: 0; background-color: transparent; }
 #drawer-bar { display: block; width: 64px; height: 5px; border-radius: 3px; background-color: #3b4257; }
+.history-drawer #drawer-grab { position: absolute; top: 0; right: 0; width: 20px; height: 100%; }
+.history-drawer #drawer-bar { width: 4px; height: 40px; }
 #drawer-head, #history-head, .drawer-heading { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
 #drawer h2 { margin: 0; font-size: 22px; line-height: 28px; letter-spacing: .3px; }
 .drawer-icon-button { display: flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; border: 0; background-color: transparent; }
 .drawer-icon-button .icon { width: 24px; height: 24px; }
 #history-page { position: relative; display: flex; flex: 1; min-height: 0; flex-direction: column; }
-#history-head { flex: none; justify-content: space-between; margin-bottom: 2px; padding: 0 10px 0 14px; }
+#history-head { flex: none; min-height: 44px; margin-bottom: 2px; padding: 0 10px 0 14px; }
 #history-head h2 { font-size: 18px; letter-spacing: 0; }
-#new-chat { border-radius: 11px; }
-#new-chat:hover { background-color: #222836; }
-#new-chat .icon { width: 20px; height: 20px; }
 #history-search-box { display: flex; flex: none; align-items: center; gap: 8px; height: 36px; margin: 0 10px 3px; padding: 0 12px; border: 1px solid #303749; border-radius: 10px; background-color: #11151d; }
 #history-search-box .icon { width: 16px; height: 16px; flex: none; }
 #history-search { flex: 1; width: 100%; min-width: 0; height: 100%; padding: 0; border: 0; background-color: transparent; font-size: 14px; }
@@ -252,8 +273,8 @@ button:disabled { opacity: .45; }
 .history-open:focus-visible, .history-delete:focus-visible { outline: 2px solid #749aff; outline-offset: -2px; }
 #history-empty, #history-status { padding: 20px 6px; text-align: center; color: #929bb1; font-size: 13px; }
 #history-status { color: #ffacae; }
-#history-footer { flex: none; padding: 6px 10px 10px; border-top: 1px solid #232836; }
-#open-settings { width: 100%; height: 40px; }
+#history-footer { display: flex; flex: none; align-items: center; gap: 8px; padding: 6px 10px 10px; border-top: 1px solid #232836; }
+#open-settings { flex: 1; height: 44px; }
 .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
 .field span { font-size: 12px; color: #79819a; }
 .field input { height: 38px; padding: 0 11px; border: 1px solid #272c3a; border-radius: 10px; background-color: #1a1e28; }
@@ -363,12 +384,12 @@ button:disabled { opacity: .45; }
 #providers-page .drawer-heading h2 { flex: 1; }
 #providers-list .entry { position: relative; display: block; padding: 0; overflow: hidden; }
 .provider-row { position: relative; display: flex; align-items: stretch; border-radius: 10px; background-color: #1a1e28; }
+.provider-row:hover { background-color: #222735; }
 #providers-list button { height: auto; border: 0; background-color: transparent; }
 #providers-list .provider-delete { position: absolute; top: 0; right: 0; width: 76px; height: 58px; border-radius: 0; background-color: #a5323c; color: #ffffff; font-size: 14px; }
 #providers-list .provider-delete:hover, #providers-list .provider-delete:focus-visible { background-color: #be3c47; }
 #providers-list .provider-edit { flex: 1; min-width: 0; height: 58px; min-height: 58px; padding: 9px 0 9px 11px; border-radius: 10px 0 0 10px; text-align: left; }
 #providers-list .provider-row-open, #providers-list .provider-row-open .provider-edit, #providers-list .provider-row-open .provider-switch { border-radius: 0; }
-#providers-list .provider-edit:hover, #providers-list .provider-edit:focus-visible { background-color: #222735; }
 #providers-list .provider-edit span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #providers-list .provider-switch { display: flex; flex: none; align-items: center; justify-content: center; width: 64px; padding: 0; border-radius: 0 10px 10px 0; }
 #providers-list button:focus-visible { outline: 2px solid #749aff; outline-offset: -3px; }
@@ -424,6 +445,11 @@ button:disabled { opacity: .45; }
 
 #app[data-theme="light"] .message.user .message-text { background-color: #e0ebff; border-color: #c4d7fa; color: #173261; }
 #app[data-theme="light"] .message.system .message-text { color: #4b5c73; }
+#app[data-theme="light"] .message-action:hover { background-color: #e4ebf7; }
+#app[data-theme="light"] .message-copy-status, #app[data-theme="light"] .message-edit-status { color: #4b5c73; }
+#app[data-theme="light"] .message-editor { background-color: #eef4ff; border-color: #bdd0ef; }
+#app[data-theme="light"] .message-edit-cancel { background-color: #f5f8fd; border-color: #c4d7fa; }
+#app[data-theme="light"] .message-edit-cancel:hover { background-color: #e0ebff; }
 #app[data-theme="light"] .attached img,
 #app[data-theme="light"] .attached .file { background-color: #eef2f8; border-color: #d8e0eb; color: #4b5c73; }
 #app[data-theme="light"] .disclosure-toggle, #app[data-theme="light"] .reasoning-content,
@@ -483,13 +509,11 @@ button:disabled { opacity: .45; }
 
 #app[data-theme="light"] .tool:hover, #app[data-theme="light"] .menu-item:hover,
 #app[data-theme="light"] .picker-option:hover, #app[data-theme="light"] .picker-option:focus,
-#app[data-theme="light"] #new-chat:hover, #app[data-theme="light"] .history-open:hover,
+#app[data-theme="light"] .icon-action:hover, #app[data-theme="light"] .history-open:hover,
 #app[data-theme="light"] .ghost:hover, #app[data-theme="light"] #plugin-list .entry button:hover,
 #app[data-theme="light"] .settings-link:hover, #app[data-theme="light"] .settings-link:focus-visible,
 #app[data-theme="light"] .settings-link:active, #app[data-theme="light"] .settings-form-status,
-#app[data-theme="light"] .settings-tab:hover,
-#app[data-theme="light"] #providers-list .provider-edit:hover,
-#app[data-theme="light"] #providers-list .provider-edit:focus-visible { background-color: #e5ecf6; border-color: #cbd7e7; }
+#app[data-theme="light"] .settings-tab:hover, #app[data-theme="light"] .provider-row:hover { background-color: #e5ecf6; border-color: #cbd7e7; }
 #app[data-theme="light"] .picker-tool[aria-expanded="true"], #app[data-theme="light"] .picker-option.selected,
 #app[data-theme="light"] #approval-trigger[aria-expanded="true"],
 #app[data-theme="light"] #fetch-models,
@@ -512,16 +536,18 @@ button:disabled { opacity: .45; }
 .composer-menu { animation: menu-in .18s cubic-bezier(.22, 1, .36, 1); transform-origin: left bottom; }
 #model-dialog { animation: dialog-in .22s cubic-bezier(.22, 1, .36, 1); }
 #drawer { animation: drawer-in .26s cubic-bezier(.22, 1, .36, 1); }
+#drawer.history-drawer { animation: history-in .26s cubic-bezier(.22, 1, .36, 1); }
 #history-page, #drawer-scroll, #providers-page, #plugins-page, #language-page, #about-page, .settings-form { animation: drawer-page-in .2s ease-out; }
 
 @keyframes scrim-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes menu-in { from { transform: translateY(10px) scale(.98); opacity: 0; } to { transform: translateY(0) scale(1); opacity: 1; } }
 @keyframes dialog-in { from { transform: translateY(12px) scale(.96); opacity: 0; } to { transform: translateY(0) scale(1); opacity: 1; } }
 @keyframes drawer-in { from { transform: translateY(36px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+@keyframes history-in { from { transform: translateX(-100%); } to { transform: translateX(0); } }
 @keyframes drawer-page-in { from { opacity: .55; } to { opacity: 1; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .composer-scrim, #settings-scrim, .composer-menu, #model-dialog, #drawer,
+  .composer-scrim, #settings-scrim, .composer-menu, #model-dialog, #drawer, #drawer.history-drawer,
   #history-page, #drawer-scroll, #providers-page, #plugins-page, #language-page, #about-page, .settings-form {
     animation: none;
   }
@@ -531,7 +557,8 @@ button:disabled { opacity: .45; }
 <body>
 <div id="app" data-theme="dark">
   <div id="toolbar">
-    <button id="theme-toggle" type="button"><img id="theme-icon" class="icon" src="icon://sun" alt=""></button>
+    <button id="open-history" class="icon-action" type="button"><img class="icon" src="icon://menu" alt=""></button>
+    <button id="new-chat" class="icon-action" type="button"><img class="icon" src="icon://chat-plus" alt=""></button>
   </div>
   <div id="messages">
     <div id="empty">
@@ -566,7 +593,6 @@ button:disabled { opacity: .45; }
       <div id="attachments"></div>
       <textarea id="prompt" rows="1"></textarea>
       <div id="composer-tools">
-        <button id="open-history" class="tool" type="button"><img class="icon" src="icon://menu" alt=""></button>
         <div id="attach-anchor" class="composer-menu-anchor">
           <button id="attach" class="tool" type="button"><img class="icon" src="icon://paperclip" alt=""></button>
           <div id="attach-sheet" class="composer-menu" hidden>
@@ -613,7 +639,6 @@ button:disabled { opacity: .45; }
       <div id="history-page">
         <div id="history-head">
           <h2 id="history-heading"></h2>
-          <button id="new-chat" class="drawer-icon-button" type="button"><img class="icon" src="icon://plus" alt=""></button>
         </div>
         <div id="history-search-box">
           <img class="icon" src="icon://search" alt="">
@@ -637,7 +662,10 @@ button:disabled { opacity: .45; }
           <div id="history-empty" role="status"></div>
           <div id="history-status" role="status" hidden></div>
         </div>
-        <div id="history-footer"><button id="open-settings" class="ghost" type="button"></button></div>
+        <div id="history-footer">
+          <button id="open-settings" class="ghost" type="button"></button>
+          <button id="theme-toggle" class="icon-action" type="button"><img id="theme-icon" class="icon" src="icon://sun" alt=""></button>
+        </div>
       </div>
       <div id="drawer-scroll" hidden>
         <div id="drawer-head">
@@ -651,6 +679,12 @@ button:disabled { opacity: .45; }
               <span id="settings-provider-name" class="settings-name"></span>
               <span id="settings-provider-detail" class="settings-detail"></span>
             </span>
+            <img class="icon settings-chevron" src="icon://chevron-right" alt="">
+          </button>
+          <button id="open-chat-settings" class="settings-link" type="button" aria-controls="chat-settings-page" aria-labelledby="settings-chat-name">
+            <span class="settings-divider" aria-hidden="true"></span>
+            <span class="settings-icon settings-icon-provider"><img class="icon" src="icon://model" alt=""></span>
+            <span id="settings-chat-name" class="settings-name settings-copy"></span>
             <img class="icon settings-chevron" src="icon://chevron-right" alt="">
           </button>
           <button id="open-plugins" class="settings-link" type="button" aria-controls="plugins-page" aria-labelledby="settings-plugin-name" aria-describedby="settings-plugin-detail">
@@ -680,6 +714,22 @@ button:disabled { opacity: .45; }
         </div>
         <div id="settings-status" role="status"></div>
       </div>
+      <div id="chat-settings-page" hidden>
+        <div class="drawer-heading">
+          <button id="back-chat-settings" class="drawer-icon-button" type="button"><img class="icon" src="icon://arrow-left" alt=""></button>
+          <h2 id="chat-settings-heading"></h2>
+        </div>
+        <section class="settings-form-section" aria-labelledby="model-context-heading">
+          <h3 id="model-context-heading"></h3>
+          <div id="model-context-status" class="settings-form-status" role="status" hidden></div>
+          <div id="model-context-form" class="settings-fields">
+            <p id="model-context-model" class="settings-name"></p>
+            <label class="field"><span id="model-context-reserve-label"></span><input id="model-context-reserve" inputmode="numeric"></label>
+            <label class="field"><span id="model-context-recent-label"></span><input id="model-context-recent" inputmode="numeric"></label>
+            <button id="save-model-context" class="primary" type="button"></button>
+          </div>
+        </section>
+      </div>
       <div id="about-page" hidden>
         <div class="drawer-heading">
           <button id="back-about-settings" class="drawer-icon-button" type="button"><img class="icon" src="icon://arrow-left" alt=""></button>
@@ -693,6 +743,7 @@ button:disabled { opacity: .45; }
             <button id="install-update" class="primary" type="button" hidden></button>
           </div>
           <div id="about-status" class="settings-form-status" role="status" hidden></div>
+          <p class="settings-detail"><a href="https://github.com/jdecked/twemoji">Twemoji</a> © 2020 Twitter, Inc. and other contributors · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></p>
         </div>
       </div>
       <div id="language-page" hidden>
@@ -844,6 +895,28 @@ button:disabled { opacity: .45; }
   <div id="msg-files" class="attached" hidden></div>
 </div>
 <div id="tpl-message-text" class="message-text" hidden></div>
+<div id="tpl-message-actions" class="message-actions" hidden>
+  <span id="tpl-message-copy-status" class="message-copy-status" role="status" hidden></span>
+  <button id="tpl-message-copy" class="message-action" type="button">
+    <img class="icon" src="icon://copy" alt="">
+  </button>
+  <button id="tpl-message-edit" class="message-action" type="button">
+    <img class="icon" src="icon://pencil" alt="">
+  </button>
+</div>
+<div id="tpl-message-editor" class="message-editor" hidden>
+  <textarea id="tpl-message-edit-input" rows="2"></textarea>
+  <span id="tpl-message-edit-status" class="message-edit-status" role="status" hidden></span>
+  <div class="message-editor-buttons">
+    <button id="tpl-message-edit-cancel" class="message-edit-cancel" type="button"></button>
+    <button id="tpl-message-edit-send" class="primary" type="button"></button>
+  </div>
+</div>
+<div id="tpl-compaction" class="disclosure-toggle" role="status" hidden>
+  <img id="compaction-spinner" class="icon spinner" src="icon://loader-circle" alt="" hidden>
+  <img id="compaction-check" class="icon" src="icon://check" alt="" hidden>
+  <span id="compaction-label"></span>
+</div>
 <div id="tpl-reasoning" class="message-disclosure" hidden>
   <button id="reasoning-toggle" class="disclosure-toggle" type="button" aria-expanded="false">
     <img id="reasoning-spinner" class="icon spinner" src="icon://loader-circle" alt="" hidden>
@@ -852,6 +925,14 @@ button:disabled { opacity: .45; }
     <img class="icon chevron" src="icon://chevron-right" alt="">
   </button>
   <div id="reasoning-content" class="reasoning-content markdown" hidden></div>
+</div>
+<div id="tpl-tool-group" class="message-disclosure tool-group" hidden>
+  <button id="tool-group-toggle" class="disclosure-toggle tool-group-toggle" type="button" aria-expanded="false">
+    <img id="tool-group-icon" class="icon" alt="">
+    <span id="tool-group-label" class="tool-group-label"></span>
+    <img class="icon chevron" src="icon://chevron-right" alt="">
+  </button>
+  <div id="tool-group-content" class="tool-group-content" hidden></div>
 </div>
 <div id="tpl-tool-activity" class="message-disclosure tool-activity" hidden>
   <button id="tool-toggle" class="disclosure-toggle" type="button" aria-expanded="false">
@@ -867,6 +948,7 @@ button:disabled { opacity: .45; }
 <div id="tpl-markdown" hidden>
   <div id="md-body" class="markdown-body"></div>
   <p id="md-p"></p><span id="md-span"></span><br id="md-br">
+  <span id="md-emoji"><span id="emoji-text" hidden></span><img id="emoji-image" class="emoji" alt=""></span>
   <strong id="md-strong"></strong><em id="md-em"></em><del id="md-del"></del><a id="md-a"></a>
   <h1 id="md-h1"></h1><h2 id="md-h2"></h2><h3 id="md-h3"></h3>
   <h4 id="md-h4"></h4><h5 id="md-h5"></h5><h6 id="md-h6"></h6>

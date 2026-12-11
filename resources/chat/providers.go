@@ -81,7 +81,7 @@ func (m *Mod) selectProviderProtocol(protocol providerProtocol) {
 	}
 	m.providerDraft.channel.Protocol = protocol
 	m.renderProviderProtocol()
-	m.clearDiscoveredModels()
+	m.resetDiscoveredModels()
 }
 
 func (m *Mod) closeProviderForm() {
@@ -104,14 +104,21 @@ func (m *Mod) changeProviderInput(id, value string) {
 	previous := m.values[id]
 	m.values[id] = value
 	if m.drawerPage == drawerProviderForm && (id == "base-url" || id == "api-key") && value != previous {
-		m.clearDiscoveredModels()
+		m.resetDiscoveredModels()
 	}
 }
 
-func (m *Mod) clearDiscoveredModels() {
+func (m *Mod) resetDiscoveredModels() {
 	m.stopModelDiscovery()
-	m.providerDraft.channel.Models = nil
-	m.renderDiscoveredModels()
+	var models []string
+	if strings.TrimSpace(m.controlValue("api-key")) == "" {
+		saved, _ := m.savedProvider(m.providerDraft.channel.ID)
+		models = saved.Models
+	}
+	if !slices.Equal(m.providerDraft.channel.Models, models) {
+		m.providerDraft.channel.Models = models
+		m.renderDiscoveredModels()
+	}
 	m.setProviderStatus("")
 }
 
@@ -135,11 +142,8 @@ func (m *Mod) providerInput() (providerChannel, string, error) {
 		return channel, "", err
 	}
 	key := strings.TrimSpace(m.controlValue("api-key"))
-	if key == "" {
-		old, exists := m.savedProvider(channel.ID)
-		if !exists || old.BaseURL != channel.BaseURL || old.Protocol != channel.Protocol {
-			return channel, "", appError("providers.keyRequired")
-		}
+	if key == "" && channel.ID == "" {
+		return channel, "", appError("providers.keyRequired")
 	}
 	return channel, key, nil
 }
@@ -161,7 +165,7 @@ func (m *Mod) fetchProviderModels() {
 			return
 		}
 	}
-	m.clearDiscoveredModels()
+	m.resetDiscoveredModels()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	m.modelRequest++
 	request := m.modelRequest

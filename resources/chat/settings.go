@@ -42,11 +42,12 @@ type ProviderConfig struct {
 
 type providerChannel struct {
 	ProviderConfig
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	Enabled  bool     `json:"enabled"`
-	Models   []string `json:"models"`
-	SecretID string   `json:"secretId,omitempty"`
+	ID         string                       `json:"id"`
+	Name       string                       `json:"name"`
+	Enabled    bool                         `json:"enabled"`
+	Models     []string                     `json:"models"`
+	SecretID   string                       `json:"secretId,omitempty"`
+	Compaction map[string]compactionOptions `json:"compaction,omitempty"`
 }
 
 func (p providerChannel) secretID() string {

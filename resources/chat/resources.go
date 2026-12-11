@@ -88,6 +88,8 @@ func (c toolCaption) text(language uiLanguage) string {
 	switch {
 	case c.Key == "":
 		return c.Arg
+	case c.Key == "tool.request" && language.normalized() == chinese:
+		return language.text(c.Key)
 	case c.Arg != "":
 		return language.text(c.Key, c.Arg)
 	default:

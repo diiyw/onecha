@@ -351,7 +351,7 @@ func TestRealTapAtCoordinates(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().Truncate(time.Second)
-	for i := range 14 {
+	for i := range 20 {
 		updated := now.Add(-time.Duration(i) * time.Second).Format(time.RFC3339)
 		record := fmt.Sprintf("{\"type\":\"meta\",\"version\":1,\"updated\":%q}\n{\"type\":\"message\",\"id\":\"0\",\"role\":\"user\",\"text\":\"聊天 %d\"}\n", updated, i)
 		if err := os.WriteFile(filepath.Join(historyDir, fmt.Sprintf("fixture-%d.jsonl", i)), []byte(record), 0o600); err != nil {
@@ -462,9 +462,9 @@ func TestRealTapAtCoordinates(t *testing.T) {
 		clock.Set(delta, clock.Elapsed+delta, clock.Frame+1)
 		frame()
 	}
-	checkEntrance := func(id string) {
+	checkEntrance := func(id string, fromLeft bool) {
 		t.Helper()
-		y := func() float32 {
+		position := func() float32 {
 			t.Helper()
 			if err := scene.SyncUIGlobalTransformSystem("").Run(world); err != nil {
 				t.Fatal(err)
@@ -477,13 +477,16 @@ func TestRealTapAtCoordinates(t *testing.T) {
 			if !ok {
 				t.Fatal("missing transform for", id)
 			}
+			if fromLeft {
+				return -transform.Matrix[12]
+			}
 			return transform.Matrix[13]
 		}
-		start := y()
+		start := position()
 		advance(40 * time.Millisecond)
-		middle := y()
+		middle := position()
 		advance(300 * time.Millisecond)
-		end := y()
+		end := position()
 		if !(start > middle && middle > end) || htmlui.Animating(world) {
 			t.Fatalf("%s entrance positions (start, middle, end) = %v, %v, %v", id, start, middle, end)
 		}
@@ -548,13 +551,30 @@ func TestRealTapAtCoordinates(t *testing.T) {
 	}
 	darkCaret := ui.DefaultTheme().Text
 	checkTheme("dark", "sun", "切换到亮色主题", darkCaret)
-	tapAt(width-34, 26)
+	tapAt(34, 26)
+	if isHidden(t, world, page, "panel") {
+		t.Fatal("the top-left history button did not open the drawer")
+	}
+	settingsX, settingsY := center("open-settings")
+	themeX, themeY := center("theme-toggle")
+	if settingsX >= themeX || settingsY != themeY || themeY < height-60 {
+		t.Fatalf("settings (%v, %v) and theme (%v, %v) must share the drawer footer", settingsX, settingsY, themeX, themeY)
+	}
+	tap("theme-toggle")
 	checkTheme("light", "moon", "切换到暗色主题", graphics.ColorFromRGB(0x18, 0x22, 0x34))
 	if saved, err := os.ReadFile(settingsPath); err != nil || !strings.Contains(string(saved), `"lightTheme": true`) {
 		t.Fatalf("light theme was not saved: %v", err)
 	}
-	tapAt(width-34, 26)
+	tap("theme-toggle")
 	checkTheme("dark", "sun", "切换到亮色主题", darkCaret)
+	tap("chat-fixture-0")
+	if !isHidden(t, world, page, "empty") {
+		t.Fatal("selecting history did not open the saved conversation")
+	}
+	tapAt(width-34, 26)
+	if isHidden(t, world, page, "empty") {
+		t.Fatal("the top-right new chat button did not open a blank conversation")
+	}
 
 	if !isHidden(t, world, page, "attach-sheet") {
 		t.Fatal("menu must start hidden")
@@ -563,13 +583,13 @@ func TestRealTapAtCoordinates(t *testing.T) {
 	if isHidden(t, world, page, "attach-sheet") {
 		t.Fatal("a real tap on + did not open the menu")
 	}
-	checkEntrance("attach-image")
+	checkEntrance("attach-image", false)
 	tap("messages")
 	if !isHidden(t, world, page, "attach-sheet") || !isHidden(t, world, page, "attach-scrim") {
 		t.Fatal("a tap in the chat area did not close the attachment menu")
 	}
 	tap("attach")
-	checkEntrance("attach-image")
+	checkEntrance("attach-image", false)
 	tap("open-history")
 	if !isHidden(t, world, page, "attach-sheet") || !isHidden(t, world, page, "panel") {
 		t.Fatal("a tap over the history button must only dismiss the attachment menu")
@@ -589,7 +609,17 @@ func TestRealTapAtCoordinates(t *testing.T) {
 	if isHidden(t, world, page, "panel") {
 		t.Fatal("a real tap on the menu button did not open the drawer")
 	}
-	checkEntrance("drawer-grab")
+	checkEntrance("drawer-grab", true)
+	swipe("drawer-grab", -200, 0)
+	if !isHidden(t, world, page, "panel") {
+		t.Fatal("dragging the history handle left did not close the drawer")
+	}
+	tap("open-history")
+	tapAt(width-8, height/2)
+	if !isHidden(t, world, page, "panel") {
+		t.Fatal("tapping to the right of history did not dismiss the drawer")
+	}
+	tap("open-history")
 	const chatRow, deleteChat = "chat-fixture-0", "history-delete-fixture-0"
 	swipe(chatRow, -10, -28)
 	historyScroll, _ := htmlui.NodeByID(world, page, "history-scroll")
@@ -817,7 +847,7 @@ func TestRealTapAtCoordinates(t *testing.T) {
 		t.Fatal("a tap above the drawer did not dismiss it")
 	}
 	tap("model-trigger")
-	checkEntrance("model-close")
+	checkEntrance("model-close", false)
 	tap("pick-model-custom")
 	if isHidden(t, world, page, "provider-form") {
 		t.Fatal("a real tap on custom model did not open the bottom drawer")

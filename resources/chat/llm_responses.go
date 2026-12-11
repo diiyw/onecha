@@ -8,13 +8,13 @@ import (
 )
 
 type responsesRequest struct {
-	Model      string            `json:"model"`
-	Input      []any             `json:"input"`
-	Stream     bool              `json:"stream"`
-	Store      bool              `json:"store"`
-	Reasoning  map[string]string `json:"reasoning,omitempty"`
-	Tools      []responsesTool   `json:"tools,omitempty"`
-	ToolChoice string            `json:"tool_choice,omitempty"`
+	Model           string            `json:"model"`
+	Input           []any             `json:"input"`
+	Stream          bool              `json:"stream"`
+	Store           bool              `json:"store"`
+	Reasoning       map[string]string `json:"reasoning,omitempty"`
+	Tools           []responsesTool   `json:"tools,omitempty"`
+	MaxOutputTokens int               `json:"max_output_tokens,omitempty"`
 }
 
 type responsesTool struct {
@@ -58,19 +58,16 @@ func responsesEffort(model, effort string) string {
 
 func makeResponsesRequest(request chatRequest) responsesRequest {
 	out := responsesRequest{
-		Model:  request.Model,
-		Input:  make([]any, 0, len(request.Messages)),
-		Stream: request.Stream,
-		Store:  false,
+		Model:           request.Model,
+		Input:           make([]any, 0, len(request.Messages)),
+		Stream:          request.Stream,
+		MaxOutputTokens: request.MaxOutputTokens,
 	}
 	if effort := responsesEffort(request.Model, request.ReasoningEffort); effort != "" {
 		out.Reasoning = map[string]string{"effort": effort}
 	}
 	for _, tool := range request.Tools {
 		out.Tools = append(out.Tools, responsesTool{Type: "function", chatFunction: tool.Function})
-	}
-	if request.final && len(out.Tools) > 0 {
-		out.ToolChoice = "none"
 	}
 	for _, message := range request.Messages {
 		if len(message.responses) > 0 {
@@ -114,6 +111,7 @@ type responsesEvent struct {
 	Item        json.RawMessage `json:"item"`
 	Message     string          `json:"message"`
 	Response    struct {
+		Usage  tokenUsage        `json:"usage"`
 		Output []json.RawMessage `json:"output"`
 		Error  *struct {
 			Message string `json:"message"`
@@ -126,6 +124,7 @@ type responsesEvent struct {
 
 func readResponsesStream(reader *sseReader, onDelta func(string, string)) (chatMessage, error) {
 	items := make(map[int]json.RawMessage)
+	var toolCallsStarted bool
 	for {
 		data, ok, err := reader.next()
 		if err != nil {
@@ -139,6 +138,8 @@ func readResponsesStream(reader *sseReader, onDelta func(string, string)) (chatM
 			return chatMessage{}, appError("error.responsesDecode", err)
 		}
 		switch event.Type {
+		case "response.function_call_arguments.delta", "response.function_call_arguments.done":
+			toolCallsStarted = true
 		case "response.output_text.delta", "response.refusal.delta":
 			onDelta(event.Delta, "")
 		case "response.reasoning_summary_text.delta", "response.reasoning_text.delta":
@@ -152,7 +153,9 @@ func readResponsesStream(reader *sseReader, onDelta func(string, string)) (chatM
 					output = append(output, items[index])
 				}
 			}
-			return responsesAssistantMessage(output)
+			answer, err := responsesAssistantMessage(output)
+			answer.usageTokens = event.Response.Usage.count()
+			return answer, err
 		case "error", "response.failed":
 			message := event.Message
 			if event.Response.Error != nil && event.Response.Error.Message != "" {
@@ -164,7 +167,7 @@ func readResponsesStream(reader *sseReader, onDelta func(string, string)) (chatM
 			return chatMessage{}, appError("error.responsesFailureDetail", message)
 		case "response.incomplete":
 			if details := event.Response.IncompleteDetails; details != nil && details.Reason != "" {
-				return chatMessage{}, appError("error.responsesIncompleteReason", details.Reason)
+				return chatMessage{outputCapped: details.Reason == "max_output_tokens", toolCallsStarted: toolCallsStarted}, appError("error.responsesIncompleteReason", details.Reason)
 			}
 			return chatMessage{}, appError("error.responsesIncomplete")
 		}

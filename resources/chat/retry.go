@@ -14,14 +14,14 @@ type retryConfirmation struct {
 }
 
 // Retry the current model request with the tool results from earlier rounds.
-func (m *Mod) streamWithRetries(ctx context.Context, chat *conversation, provider ProviderConfig, apiKey string, request chatRequest, delta func(string, string)) (chatMessage, error) {
+func (m *Mod) streamWithRetries(ctx context.Context, provider ProviderConfig, apiKey string, request chatRequest, delta func(string, string), report func(workerResult)) (chatMessage, error) {
 	for retries := 0; ; {
 		answer, err := m.llm.stream(ctx, provider, apiKey, request, delta)
-		if err == nil || ctx.Err() != nil {
+		if err == nil || ctx.Err() != nil || answer.contextOverflow || answer.outputCapped && request.MaxOutputTokens > 0 {
 			return answer, err
 		}
 		if retries == maxCompletionRetries {
-			if !m.confirmRetry(ctx, chat, err) {
+			if !m.confirmRetry(ctx, err, report) {
 				return answer, err
 			}
 			retries = 0
@@ -37,13 +37,13 @@ func (m *Mod) streamWithRetries(ctx context.Context, chat *conversation, provide
 			}
 		}
 		retries++
-		m.submit(workerResult{kind: "retry-start", chat: chat})
+		report(workerResult{kind: "retry-start"})
 	}
 }
 
-func (m *Mod) confirmRetry(ctx context.Context, chat *conversation, err error) bool {
+func (m *Mod) confirmRetry(ctx context.Context, err error, report func(workerResult)) bool {
 	r := &retryConfirmation{ctx: ctx, err: err, reply: make(chan bool, 1)}
-	m.submit(workerResult{kind: "retry-confirmation", chat: chat, retry: r})
+	report(workerResult{kind: "retry-confirmation", retry: r})
 	select {
 	case retry := <-r.reply:
 		return retry

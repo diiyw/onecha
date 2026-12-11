@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/go-icons/twemoji"
 	"github.com/onix-engine/onix/html/parse"
 	"github.com/onix-engine/onix/module"
 	uinode "github.com/onix-engine/onix/scene/node"
@@ -22,29 +23,29 @@ var chatMarkdown = goldmark.New(
 // Render through the retained surface so Markdown participates in the same
 // layout and scroll container as attachments and the rest of the transcript.
 func (m *Mod) renderMarkdown(target module.HTMLNode, source string) {
+	templates := m.template("tpl-markdown")
 	var markup bytes.Buffer
 	if err := chatMarkdown.Convert([]byte(source), &markup); err != nil {
-		target.SetText(source)
+		setMessageText(templates, target, source)
 		return
 	}
 	root, err := parse.ParseTree("<div>" + markup.String() + "</div>")
 	if err != nil || len(root.Children) == 0 {
-		target.SetText(source)
+		setMessageText(templates, target, source)
 		return
 	}
-	templates := m.template("tpl-markdown")
 	body := m.template("md-body").Clone()
 	body.RemoveAttribute("id")
 	appendMarkdownChildren(templates, body, root.Children[0])
 	target.Clear()
 	if !target.Append(body) {
-		target.SetText(source)
+		setMessageText(templates, target, source)
 	}
 }
 
 func appendMarkdownChildren(templates, parent module.HTMLNode, source *uinode.Node) {
 	if len(source.Children) == 1 && source.Children[0].Type == uinode.TextNode {
-		parent.SetText(source.Children[0].Data)
+		setMessageText(templates, parent, source.Children[0].Data)
 		return
 	}
 	for _, child := range source.Children {
@@ -105,9 +106,50 @@ func appendMarkdownChildren(templates, parent module.HTMLNode, source *uinode.No
 			parent.Append(node)
 		}
 		if tag == "span" {
-			node.SetText(label)
+			setMessageText(templates, node, label)
 		} else {
 			appendMarkdownChildren(templates, node, child)
 		}
 	}
+}
+
+// Only the display tree contains images. The original Unicode sequence stays
+// in the message and is also the image's accessible text.
+func setMessageText(templates, parent module.HTMLNode, value string) {
+	start, end := twemoji.Find(value, 0)
+	if start < 0 {
+		parent.SetText(value)
+		return
+	}
+	parent.Clear()
+	span, _ := templates.FindByID("md-span")
+	emoji, _ := templates.FindByID("md-emoji")
+	appendText := func(s string) {
+		if s != "" {
+			node := span.Clone()
+			node.RemoveAttribute("id")
+			node.SetAttribute("class", "emoji-adjacent")
+			node.SetText(s)
+			parent.Append(node)
+		}
+	}
+	for start >= 0 {
+		appendText(value[:start])
+		sequence := value[start:end]
+		node := emoji.Clone()
+		node.RemoveAttribute("id")
+		// Onix measures shrink-to-fit bubbles from descendant text, including
+		// hidden text. Keep the sequence so image-only bubbles have a width.
+		label, _ := node.FindByID("emoji-text")
+		label.RemoveAttribute("id")
+		label.SetText(sequence)
+		img, _ := node.FindByID("emoji-image")
+		img.RemoveAttribute("id")
+		img.SetAttribute("src", emojiPrefix+twemoji.Lookup(sequence))
+		img.SetAttribute("alt", sequence)
+		parent.Append(node)
+		value = value[end:]
+		start, end = twemoji.Find(value, 0)
+	}
+	appendText(value)
 }

@@ -24,66 +24,129 @@ func (m *Mod) send() {
 	if prompt == "" && len(chat.pending) == 0 {
 		return
 	}
+	m.sendUserMessage(message{Role: "user", Text: prompt, Files: chat.pending}, nil)
+}
+
+func (m *Mod) sendUserMessage(user message, edit *messageEditor) {
 	channel := m.settings.activeProvider()
 	if channel.ID == "" {
-		m.appendSystem(m.tr("chat.providerRequired"))
+		m.showSendError(edit, "chat.providerRequired")
 		return
 	}
 	apiKey := m.secrets[channel.secretID()]
 	if apiKey == "" {
 		m.loadSecret(channel.secretID())
-		m.appendSystem(m.tr("chat.keyUnavailable"))
+		m.showSendError(edit, "chat.keyUnavailable")
 		return
 	}
-	user := message{Role: "user", Text: prompt, Files: chat.pending}
-	chat.pending = nil
-	m.renderAttachments()
-	m.setPrompt("")
+	chat := m.active
+	if edit != nil {
+		if chat.cancel != nil {
+			chat.cancel()
+			chat.cancel = nil
+			chat.approval = nil
+			chat.retry = nil
+		}
+		index := edit.source.index
+		clear(chat.Messages[index:])
+		chat.Messages = chat.Messages[:index]
+		if chat.summary.Through > index {
+			chat.summary = contextSummary{}
+		}
+	} else {
+		m.closeMessageEditor()
+		chat.pending = nil
+		m.renderAttachments()
+		m.setPrompt("")
+	}
 	chat.Messages = append(chat.Messages, user)
-	m.appendMessage(user)
+	historyEnd := len(chat.Messages) - 1
+	if edit != nil {
+		m.renderTranscript()
+	} else {
+		m.appendMessage(user, historyEnd, false)
+	}
 	m.recordTurn(chat)
-	messages := buildMessages(chat.Messages, m.systemPrompts())
+	completion := completionContext{
+		system:     buildMessages(nil, m.systemPrompts()),
+		history:    buildMessages(chat.Messages[chat.summary.Through:historyEnd], nil),
+		current:    []chatMessage{encodeMessage(user)},
+		historyEnd: historyEnd,
+		checkpoint: chat.summary,
+	}
+	for i := range completion.history {
+		completion.history[i].historyIndex += chat.summary.Through
+	}
 	answer := message{Role: "assistant", Parts: []messagePart{{kind: partReasoning, thinking: true}}}
 	chat.answer = len(chat.Messages)
 	chat.roundStart = 0
 	chat.Messages = append(chat.Messages, answer)
-	m.answerView = m.appendMessage(answer)
+	m.answerView = m.appendMessage(answer, chat.answer, true)
 	m.scrollTranscript = true
 	ctx, cancel := context.WithCancel(context.Background())
 	chat.cancel = cancel
+	chat.completionID++
+	completionID := chat.completionID
+	report := func(result workerResult) {
+		result.chat = chat
+		result.completionID = completionID
+		m.submit(result)
+	}
 	m.updateComposer()
 	r := m.toolRuntime()
-	r.approve = func(ctx context.Context, detail string) error { return m.confirmTool(ctx, chat, detail) }
-	go m.runCompletion(ctx, apiKey, chat, messages, channel.Model, channel.ProviderConfig, r)
+	r.approve = func(ctx context.Context, detail string) error { return m.confirmTool(ctx, detail, report) }
+	go m.runCompletion(ctx, apiKey, completion, channel.ProviderConfig, channel.Compaction[channel.Model], r, report)
 }
 
-const maxToolRounds = 8
-const maxToolsPerRound = 16
-const maxTurnToolBytes = 128 << 10
-
-func (m *Mod) runCompletion(ctx context.Context, apiKey string, chat *conversation, messages []chatMessage, model string, provider ProviderConfig, r *toolRuntime) {
-	defer r.close()
-	delta := func(text, reasoning string) {
-		m.submit(workerResult{kind: "delta", chat: chat, text: text, reasoning: reasoning})
+func (m *Mod) showSendError(edit *messageEditor, key string) {
+	if edit == nil {
+		m.appendSystem(m.tr(key))
+		return
 	}
-	request := chatRequest{Model: model, Messages: messages, ReasoningEffort: provider.Effort}
-	remaining := maxTurnToolBytes
+	edit.errorKey = key
+	m.renderMessageEditor(edit)
+}
+
+func (m *Mod) runCompletion(ctx context.Context, apiKey string, completion completionContext, provider ProviderConfig, options compactionOptions, r *toolRuntime, report func(workerResult)) {
+	defer r.close()
+	limits := requestLimits(provider.Model, provider.Protocol)
+	completion.onCompaction = func(status compactionStatus) {
+		report(workerResult{kind: "compaction", compaction: status})
+	}
+	delta := func(text, reasoning string) {
+		report(workerResult{kind: "delta", text: text, reasoning: reasoning})
+	}
+	summarize := func(previous string, messages []chatMessage, splitTurn bool) (string, error) {
+		return m.llm.summarizeContext(ctx, provider, apiKey, limits, previous, messages, splitTurn)
+	}
+	request := chatRequest{Model: provider.Model, ReasoningEffort: provider.Effort}
 	var err error
-	for round := 0; round <= maxToolRounds; round++ {
-		if round > 0 {
-			m.submit(workerResult{kind: "round-start", chat: chat})
-		}
+	recovered := false
+	for ctx.Err() == nil {
 		request.Tools = chatTools(r.tools)
+		if err = completion.fit(&request, limits, provider.Protocol, options, summarize); err != nil {
+			break
+		}
 		var answer chatMessage
-		answer, err = m.streamWithRetries(ctx, chat, provider, apiKey, request, delta)
+		answer, err = m.streamWithRetries(ctx, provider, apiKey, request, delta, report)
+		if !recovered && ctx.Err() == nil && (answer.contextOverflow || earlyLengthStop(answer, request)) {
+			_, keepRecent := options.budgets()
+			changed, _ := completion.compact(request, limits.Input, keepRecent, completion.inputTokens(request), true, summarize)
+			if changed {
+				recovered = true
+				report(workerResult{kind: "retry-start"})
+				continue
+			}
+		}
 		if err != nil || len(answer.ToolCalls) == 0 {
 			break
 		}
-		if request.final || len(answer.ToolCalls) > maxToolsPerRound {
-			err = appError("error.toolLimit")
-			break
+		if answer.usageTokens > 0 {
+			completion.usage = &contextUsage{tokens: answer.usageTokens, suffixStart: len(request.Messages) + 1}
+		} else {
+			completion.usage = nil
 		}
-		request.Messages = append(request.Messages, answer)
+		completion.current = append(completion.current, answer)
 		for _, call := range answer.ToolCalls {
 			if ctx.Err() != nil {
 				break
@@ -98,7 +161,7 @@ func (m *Mod) runCompletion(ctx context.Context, apiKey string, chat *conversati
 			if caption.Key != "" {
 				activity.Caption = caption
 			}
-			m.submit(workerResult{kind: "tool-start", chat: chat, activity: activity})
+			report(workerResult{kind: "tool-start", activity: activity})
 			output := "未知工具：" + call.Function.Name
 			status := toolFailed
 			if ok {
@@ -118,25 +181,27 @@ func (m *Mod) runCompletion(ctx context.Context, apiKey string, chat *conversati
 					output = strings.TrimSpace(result + "\n工具调用失败：" + callErr.Error())
 				}
 			}
-			if len(output) > remaining {
-				output = output[:remaining] + "\n[工具输出已截断]"
-				remaining = 0
-			} else {
-				remaining -= len(output)
-			}
-			m.submit(workerResult{kind: "tool-done", chat: chat, text: output, toolStatus: status})
-			request.Messages = append(request.Messages, chatMessage{Role: "tool", ToolCallID: call.ID, Name: call.Function.Name, Content: output, toolError: status != toolComplete})
+			report(workerResult{kind: "tool-done", text: output, toolStatus: status})
+			completion.current = append(completion.current, chatMessage{Role: "tool", ToolCallID: call.ID, Name: call.Function.Name, Content: output, toolError: status != toolComplete})
 		}
 		if ctx.Err() != nil {
 			break
 		}
-		request.final = round+1 == maxToolRounds || remaining == 0
+		report(workerResult{kind: "round-start"})
 	}
-	if ctx.Err() != nil {
-		m.submit(workerResult{kind: "done", chat: chat, stopped: true})
-		return
+	stopped := ctx.Err() != nil
+	if stopped {
+		err = nil
 	}
-	m.submit(workerResult{kind: "done", chat: chat, err: err})
+	report(workerResult{kind: "done", stopped: stopped, err: err, summary: completion.compacted, toolSummary: completion.turnSummary})
+}
+
+func earlyLengthStop(answer chatMessage, request chatRequest) bool {
+	if !answer.outputCapped || answer.toolCallsStarted || len(answer.ToolCalls) > 0 {
+		return false
+	}
+	text, _ := answer.Content.(string)
+	return text == "" || request.MaxOutputTokens > 0 && estimateTextTokens(text) < request.MaxOutputTokens/2
 }
 
 func chatTools(tools map[string]tool) []chatTool {

@@ -21,6 +21,11 @@ type dragHarness struct {
 
 func newDragHarness(t *testing.T) *dragHarness {
 	t.Helper()
+	return newDragHarnessWithHost(t, nil)
+}
+
+func newDragHarnessWithHost(t *testing.T, host *module.Host) *dragHarness {
+	t.Helper()
 	source := os.DirFS(".")
 	plan, err := project.CompileProject(source, ".")
 	if err != nil {
@@ -32,7 +37,9 @@ func newDragHarness(t *testing.T) *dragHarness {
 	}
 	world := ecs.NewWorld()
 	world.InsertResource(scene.ViewportSize{Width: 420, Height: 900})
-	runtime, err := module.New[OnixContentProfile](world, plan, registry, OnixModuleOptions(source))
+	options := OnixModuleOptions(source)
+	options.Host = host
+	runtime, err := module.New[OnixContentProfile](world, plan, registry, options)
 	if err != nil {
 		t.Fatal(err)
 	}

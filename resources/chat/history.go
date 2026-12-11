@@ -2,12 +2,14 @@ package chat
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -22,17 +24,19 @@ import (
 // Each conversation has its own file. Drafts, picked files and a running reply
 // stay with their conversation while the user browses another one.
 type conversation struct {
-	id         string
-	Updated    time.Time
-	Messages   []message
-	deleted    bool
-	draft      string
-	pending    []attachment
-	cancel     context.CancelFunc
-	approval   *toolApproval
-	retry      *retryConfirmation
-	answer     int
-	roundStart int
+	id           string
+	Updated      time.Time
+	Messages     []message
+	deleted      bool
+	draft        string
+	pending      []attachment
+	cancel       context.CancelFunc
+	completionID uint64
+	approval     *toolApproval
+	retry        *retryConfirmation
+	answer       int
+	roundStart   int
+	summary      contextSummary
 }
 
 const chatHistoryVersion = 2
@@ -53,6 +57,8 @@ type chatRecord struct {
 	Tools        []toolActivity `json:"tools,omitempty"` // Version 1.
 	Files        []attachment   `json:"files,omitempty"`
 	Error        string         `json:"error,omitempty"`
+	Summary      contextSummary `json:"contextSummary,omitzero"`
+	ToolSummary  contextSummary `json:"toolSummary,omitzero"`
 }
 
 func (c *conversation) title(language uiLanguage) string {
@@ -81,21 +87,28 @@ func (s *store) chatPath(id string) string {
 	return filepath.Join(s.historyDir(), id+".jsonl")
 }
 
-func (s *store) loadHistory() ([]*conversation, error) {
+func (s *store) loadHistory(chats []*conversation) ([]*conversation, error) {
 	files, err := os.ReadDir(s.historyDir())
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return chats, nil
 	}
 	if err != nil {
-		return nil, err
+		return chats, err
 	}
-	var chats []*conversation
+	// New conversations can already be streaming when history is first opened.
+	known := make(map[string]bool, len(chats))
+	for _, chat := range chats {
+		known[chat.id] = true
+	}
 	var readErr error
 	for _, file := range files {
 		if file.IsDir() || filepath.Ext(file.Name()) != ".jsonl" {
 			continue
 		}
 		id := strings.TrimSuffix(file.Name(), ".jsonl")
+		if known[id] {
+			continue
+		}
 		c, err := s.loadChat(id, filepath.Join(s.historyDir(), file.Name()))
 		if err != nil {
 			readErr = err
@@ -123,12 +136,12 @@ func (s *store) loadChat(id, path string) (*conversation, error) {
 	version := 0
 	for scanner.Scan() {
 		line++
-		text := strings.TrimSpace(scanner.Text())
-		if text == "" {
+		text := bytes.TrimSpace(scanner.Bytes())
+		if len(text) == 0 {
 			continue
 		}
 		var record chatRecord
-		if err := json.Unmarshal([]byte(text), &record); err != nil {
+		if err := json.Unmarshal(text, &record); err != nil {
 			return nil, appError("error.historyParse", line, err)
 		}
 		switch record.Type {
@@ -140,7 +153,8 @@ func (s *store) loadChat(id, path string) (*conversation, error) {
 			chat.Updated = record.Updated
 			chat.draft = record.Draft
 			chat.pending = record.PendingFiles
-		case partReasoning, partText, partTool:
+			chat.summary = record.Summary
+		case partReasoning, partText, partTool, partCompaction:
 			if record.ID == "" {
 				return nil, appError("error.historyID", line)
 			}
@@ -166,6 +180,11 @@ func (s *store) loadChat(id, path string) (*conversation, error) {
 				previous := &chat.Messages[len(chat.Messages)-1]
 				if previous.Role == "assistant" && !previous.Resource {
 					if activity, ok := legacyToolNotice(record.Text); ok {
+						// This notice followed the assistant's text in the transcript.
+						if previous.Text != "" {
+							previous.Parts = append(previous.Parts, messagePart{kind: partText, text: previous.Text})
+							previous.Text = ""
+						}
 						previous.Parts = append(previous.Parts, messagePart{kind: partTool, tool: activity})
 						continue
 					}
@@ -174,7 +193,7 @@ func (s *store) loadChat(id, path string) (*conversation, error) {
 			messageIDs[record.ID] = len(chat.Messages)
 			msg := message{
 				Resource: record.Resource, Role: record.Role, Text: record.Text, Files: record.Files,
-				Error: record.Error,
+				Error: record.Error, toolSummary: record.ToolSummary,
 			}
 			for _, activity := range record.Tools {
 				msg.Parts = append(msg.Parts, messagePart{kind: partTool, tool: activity})
@@ -193,6 +212,9 @@ func (s *store) loadChat(id, path string) (*conversation, error) {
 	for id, index := range messageIDs {
 		msg := &chat.Messages[index]
 		msg.Parts = append(messageParts[id], msg.Parts...)
+	}
+	if chat.summary.Through <= 0 || chat.summary.Through > len(chat.Messages) || strings.TrimSpace(chat.summary.Text) == "" {
+		chat.summary = contextSummary{}
 	}
 	return chat, nil
 }
@@ -216,12 +238,15 @@ func legacyToolNotice(text string) (toolActivity, bool) {
 func (chat *conversation) records() []chatRecord {
 	records := []chatRecord{{
 		Type: "meta", Version: chatHistoryVersion, Updated: chat.Updated,
-		Draft: chat.draft, PendingFiles: chat.pending,
+		Draft: chat.draft, PendingFiles: chat.pending, Summary: chat.summary,
 	}}
 	for index, msg := range chat.Messages {
 		id := strconv.Itoa(index)
 		for _, part := range msg.Parts {
 			if part.kind == partReasoning && strings.TrimSpace(part.text) == "" {
+				continue
+			}
+			if part.kind == partCompaction && part.text == string(compactionRunning) {
 				continue
 			}
 			record := chatRecord{Type: part.kind, ID: id, Text: part.text}
@@ -232,7 +257,7 @@ func (chat *conversation) records() []chatRecord {
 		}
 		records = append(records, chatRecord{
 			Type: "message", ID: id, Resource: msg.Resource, Role: msg.Role, Text: msg.Text,
-			Files: msg.Files, Error: msg.Error,
+			Files: msg.Files, Error: msg.Error, ToolSummary: msg.toolSummary,
 		})
 	}
 	return records
@@ -273,15 +298,6 @@ func (s *store) deleteChat(id string) error {
 	return err
 }
 
-func (m *Mod) loadHistory() {
-	var err error
-	m.chats, err = m.store.loadHistory()
-	if err != nil {
-		m.historyError(m.tr("history.readFailed", err))
-	}
-	m.renderHistory()
-}
-
 func (m *Mod) historyError(text string) {
 	node := m.node("history-status")
 	node.SetText(text)
@@ -301,7 +317,7 @@ func (m *Mod) recordTurn(chat *conversation) {
 	} else {
 		for i, c := range m.chats {
 			if chat == c {
-				m.chats = append(m.chats[:i], m.chats[i+1:]...)
+				m.chats = slices.Delete(m.chats, i, i+1)
 				break
 			}
 		}
@@ -311,12 +327,27 @@ func (m *Mod) recordTurn(chat *conversation) {
 	m.saveChat(chat)
 }
 
-func (m *Mod) renderHistory() {
-	m.resetHistorySwipe()
+func (m *Mod) clearHistoryRows() {
 	for _, group := range []string{"today", "yesterday", "earlier"} {
 		m.node("history-" + group).SetHidden(true)
 		m.node("history-" + group + "-list").Clear()
 	}
+}
+
+func (m *Mod) renderHistory() {
+	if m.drawerPage != drawerHistory {
+		return
+	}
+	if !m.historyLoaded && !m.loadingDir {
+		var err error
+		m.chats, err = m.store.loadHistory(m.chats)
+		m.historyLoaded = true
+		if err != nil {
+			m.historyError(m.tr("history.readFailed", err))
+		}
+	}
+	m.resetHistorySwipe()
+	m.clearHistoryRows()
 	now := time.Now()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	query := m.historyQuery
@@ -333,10 +364,11 @@ func (m *Mod) renderHistory() {
 		open := m.child(row, "history-open")
 		open.SetAttribute("id", "chat-"+c.id)
 		open.SetAttribute("aria-label", m.tr("history.openNamed", title))
-		m.child(row, "history-title").SetText(title)
+		templates := m.template("tpl-markdown")
+		setMessageText(templates, m.child(row, "history-title"), title)
 		preview := m.child(row, "history-preview")
 		preview.SetAttribute("id", "history-preview-"+c.id)
-		preview.SetText(c.historyPreview(m.settings.Language))
+		setMessageText(templates, preview, c.historyPreview(m.settings.Language))
 		m.child(row, "history-time").SetText(timestamp)
 		deleteID := "history-delete-" + c.id
 		open.SetAttribute("aria-controls", deleteID)
@@ -531,21 +563,12 @@ func (m *Mod) deleteChat(id string) {
 	}
 	for i, c := range m.chats {
 		if c == chat {
-			m.chats = append(m.chats[:i], m.chats[i+1:]...)
+			m.chats = slices.Delete(m.chats, i, i+1)
 			break
 		}
 	}
 	if m.active == chat {
-		m.active = m.blank
-		m.answerView = nil
-		clear(m.reasoningViews)
-		clear(m.toolViews)
-		m.node("transcript").Clear()
-		m.node("empty").SetHidden(len(m.active.Messages) > 0)
-		m.setPrompt(m.active.draft)
-		m.renderAttachments()
-		m.updateComposer()
-		m.scrollTranscript = true
+		m.showChat(m.blank)
 	}
 	m.renderHistory()
 }
@@ -555,20 +578,35 @@ func (m *Mod) openChat(c *conversation) {
 	if c == m.active {
 		return
 	}
+	m.showChat(c)
+}
+
+func (m *Mod) showChat(c *conversation) {
 	m.active = c
+	m.renderTranscript()
+	m.setPrompt(c.draft)
+	m.updateComposer()
+	m.scrollTranscript = true
+}
+
+func (m *Mod) renderTranscript() {
+	c := m.active
 	m.answerView = nil
 	clear(m.reasoningViews)
 	clear(m.toolViews)
+	clear(m.toolGroups)
+	clear(m.compactionViews)
+	clear(m.userMessageViews)
+	m.messageEditor = nil
 	m.node("transcript").Clear()
+	m.images.clearThumbnails()
+	m.renderAttachments()
 	m.node("empty").SetHidden(len(c.Messages) > 0)
 	for i, msg := range c.Messages {
-		v := m.appendMessage(msg)
-		if c.cancel != nil && c.answer == i {
+		live := c.cancel != nil && c.answer == i
+		v := m.appendMessage(msg, i, live)
+		if live {
 			m.answerView = v
 		}
 	}
-	m.setPrompt(c.draft)
-	m.renderAttachments()
-	m.updateComposer()
-	m.scrollTranscript = true
 }

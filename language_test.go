@@ -44,6 +44,11 @@ func TestInterfaceLanguage(t *testing.T) {
 		}
 	}
 	h := newDragHarness(t)
+	check(h, "settings-chat-name", ">聊天<")
+	h.click("open-chat-settings")
+	check(h, "chat-settings-heading", ">聊天<")
+	check(h, "model-context-heading", ">上下文压缩<")
+	h.click("back-chat-settings")
 	check(h, "settings-language-current", ">简体中文<")
 	h.click("settings-scrim")
 	const draft = "保留草稿"
@@ -65,9 +70,14 @@ func TestInterfaceLanguage(t *testing.T) {
 	check(h, "document", `lang="en"`)
 	check(h, "prompt", `placeholder="Enter a message…"`)
 	check(h, "theme-toggle", `aria-label="Switch to dark theme"`)
-	check(h, "history-empty", ">No chats yet<")
 	h.click("back-language-settings")
 	check(h, "settings-language-current", ">English<")
+	check(h, "settings-chat-name", ">Chat<")
+	h.click("open-chat-settings")
+	check(h, "drawer", `aria-label="Chat"`)
+	check(h, "model-context-heading", ">Context compaction<")
+	check(h, "model-context-status", ">No models available<")
+	h.click("back-chat-settings")
 	h.click("open-providers")
 	h.click("open-provider-form")
 	h.click("fetch-models")
@@ -80,6 +90,9 @@ func TestInterfaceLanguage(t *testing.T) {
 	if got := htmlui.ControlValue(h.world, prompt); !ok || got != draft {
 		t.Fatalf("draft after switching language = %q, want %q", got, draft)
 	}
+	h.click("model-trigger")
+	h.click("open-history")
+	check(h, "history-empty", ">No chats yet<")
 
 	reopened := newDragHarness(t)
 	check(reopened, "settings-language-current", ">English<")

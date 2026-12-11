@@ -36,7 +36,7 @@ func TestCompletionRetriesWaitForConfirmation(t *testing.T) {
 		done := make(chan error, 1)
 		go func() {
 			provider := ProviderConfig{Protocol: protocolOpenAI, BaseURL: "https://model.test"}
-			_, err := m.streamWithRetries(ctx, &conversation{}, provider, "test-key", chatRequest{Model: "local"}, func(string, string) {})
+			_, err := m.streamWithRetries(ctx, provider, "test-key", chatRequest{Model: "local"}, func(string, string) {}, m.submit)
 			done <- err
 		}()
 		confirmation := func() *retryConfirmation {

@@ -1,9 +1,17 @@
 package __JAVA_PACKAGE__;
 
 import android.app.Activity;
+import android.graphics.Color;
 import android.os.Bundle;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.widget.FrameLayout;
+
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 public final class MainActivity extends Activity {
     private OnixSurfaceView surfaceView;
@@ -11,15 +19,28 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
+		getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+		WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+		getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 		surfaceView = new OnixSurfaceView(this);
 		FrameLayout rootView = new FrameLayout(this);
+		rootView.setBackgroundColor(Color.BLACK);
+		ViewCompat.setOnApplyWindowInsetsListener(rootView, (view, insets) -> {
+			Insets safe = insets.getInsets(WindowInsetsCompat.Type.systemBars()
+				| WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
+			view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+			return insets;
+		});
 		rootView.addView(surfaceView, new FrameLayout.LayoutParams(
 			ViewGroup.LayoutParams.MATCH_PARENT,
 			ViewGroup.LayoutParams.MATCH_PARENT
 		));
 		NativeBridge.initPlatformServices(rootView);
 		OnechaHost.attach(this);
-        setContentView(rootView);
+		setContentView(rootView);
+		WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), rootView);
+		bars.setAppearanceLightStatusBars(false);
+		bars.setAppearanceLightNavigationBars(false);
     }
 
     @Override

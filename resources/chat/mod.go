@@ -21,22 +21,29 @@ import (
 
 // workerResult carries one background outcome back to the Onix thread.
 type workerResult struct {
-	approval   *toolApproval
-	retry      *retryConfirmation
-	activity   toolActivity
-	kind       string
-	err        error
-	chat       *conversation
-	id         string
-	reasoning  string
-	text       string
-	stopped    bool
-	toolStatus toolStatus
-	tools      []tool
-	plugin     Plugin
-	models     []string
-	request    uint64
-	update     *appRelease
+	thumbnail    *thumbnail
+	approval     *toolApproval
+	retry        *retryConfirmation
+	activity     toolActivity
+	kind         string
+	err          error
+	chat         *conversation
+	completionID uint64
+	id           string
+	reasoning    string
+	text         string
+	stopped      bool
+	toolStatus   toolStatus
+	tools        []tool
+	plugin       Plugin
+	models       []string
+	request      uint64
+	update       *appRelease
+	summary      contextSummary
+	toolSummary  contextSummary
+	compaction   compactionStatus
+	clipboard    *userMessageView
+	copied       bool
 }
 
 // Mod owns the chat surface, its state, and the single-threaded UI updates.
@@ -51,6 +58,7 @@ type Mod struct {
 	results          chan workerResult
 	wake             func()
 	hostPoll         uint64
+	clipboardTarget  *userMessageView
 	closed           chan struct{}
 	loadingDir       bool
 	pickChat         *conversation
@@ -61,6 +69,10 @@ type Mod struct {
 	answerView       *view
 	reasoningViews   map[string]*reasoningView
 	toolViews        map[string]*toolView
+	toolGroups       map[string]*toolGroupView
+	compactionViews  map[module.HTMLNode]compactionStatus
+	userMessageViews map[int]*userMessageView
+	messageEditor    *messageEditor
 	scrollTranscript bool
 	values           map[string]string
 	secrets          map[string]string
@@ -80,15 +92,16 @@ type Mod struct {
 	pendingPlugin     *Plugin
 
 	startupPluginsPending bool
-	updates                updateState
+	updates               updateState
 
-	picker       composerPicker
-	drawerPage   drawerPage
-	historyQuery string
-	historySwipe rowSwipe
-	dragging     bool
-	dragStartY   float32
-	dragSamples  []drawerSample
+	picker        composerPicker
+	drawerPage    drawerPage
+	historyLoaded bool
+	historyQuery  string
+	historySwipe  rowSwipe
+	dragging      bool
+	dragStart     float32
+	dragSamples   []drawerSample
 }
 
 func (m *Mod) Install(c *module.Context) error {
@@ -101,7 +114,7 @@ func (m *Mod) Install(c *module.Context) error {
 	m.store = newStore()
 	m.llm = newLLMClient()
 	m.download = newDownloadClient()
-	m.images = newAttachmentImages()
+	m.images = newAttachmentImages(m.submit)
 	m.results = make(chan workerResult, 32)
 	m.settings = m.store.load()
 	m.pluginDiscoveries = make(map[string]pluginDiscovery)
@@ -109,6 +122,9 @@ func (m *Mod) Install(c *module.Context) error {
 	m.active = m.blank
 	m.reasoningViews = make(map[string]*reasoningView)
 	m.toolViews = make(map[string]*toolView)
+	m.toolGroups = make(map[string]*toolGroupView)
+	m.compactionViews = make(map[module.HTMLNode]compactionStatus)
+	m.userMessageViews = make(map[int]*userMessageView)
 	m.closed = make(chan struct{})
 	m.values = make(map[string]string)
 	m.secrets = make(map[string]string)
@@ -123,7 +139,6 @@ func (m *Mod) Install(c *module.Context) error {
 		m.node("approval-trigger").SetAttribute("disabled", "")
 		m.node("open-language").SetAttribute("disabled", "")
 	} else {
-		m.loadHistory()
 		m.loadActiveSecret()
 		if runtime.GOOS == "ios" {
 			m.startupPluginsPending = true
@@ -143,6 +158,10 @@ func (m *Mod) Install(c *module.Context) error {
 
 func (m *Mod) Destroy(*module.Context) error {
 	close(m.closed)
+	m.images.clearThumbnails()
+	for _, texture := range m.images.emoji {
+		texture.Dispose()
+	}
 	if m.providerDraft.cancel != nil {
 		m.providerDraft.cancel()
 	}
@@ -172,7 +191,6 @@ func (m *Mod) Update(*module.Context, module.Tick) error {
 	}
 	m.drainResults()
 	m.pollHost()
-	m.flushThumbnails()
 	return m.syncTranscriptScroll()
 }
 
@@ -181,6 +199,9 @@ func (m *Mod) drainResults() {
 	for {
 		select {
 		case result := <-m.results:
+			if result.chat != nil && (result.chat.deleted || result.completionID != result.chat.completionID) {
+				continue
+			}
 			if result.chat == m.active && !m.scrollTranscript {
 				m.scrollTranscript = m.transcriptAtBottom()
 			}
@@ -223,8 +244,9 @@ func (m *Mod) pollHost() {
 				m.settings = m.store.load()
 			}
 			m.renderLanguage()
-			m.loadHistory()
+			m.renderHistory()
 		} else {
+			m.historyLoaded = true
 			m.historyError(m.tr("history.directoryFailed"))
 		}
 		m.loadActiveSecret()
@@ -244,18 +266,14 @@ func (m *Mod) pollHost() {
 	} else if request := m.hostSecret; request != nil {
 		m.hostSecret = nil
 		m.applySecretResult(*request, result)
+	} else if target := m.clipboardTarget; target != nil {
+		m.clipboardTarget = nil
+		m.finishMessageCopy(target, result.Err == nil)
 	} else {
 		m.applyHostResult(result)
 		m.pickChat = nil
 	}
 	m.startSecretRequest()
-}
-
-func (m *Mod) flushThumbnails() {
-	if decoded := m.images.ready(); decoded != nil {
-		m.images.upload(decoded)
-		m.refreshImageProvider()
-	}
 }
 
 func (m *Mod) refreshImageProvider() {
@@ -295,6 +313,9 @@ func (m *Mod) handle(event module.Input) {
 			m.active.draft = event.Value
 			m.resizePrompt(event.Value)
 			m.updateComposer()
+		} else if event.HTMLID == "message-edit-input" && m.messageEditor != nil {
+			m.messageEditor.value = event.Value
+			m.renderMessageEditor(m.messageEditor)
 		} else if event.HTMLID == "model-search" {
 			if m.picker == pickerModels {
 				m.renderModelList(event.Value)
@@ -331,6 +352,10 @@ func (m *Mod) handle(event module.Input) {
 		}
 		return
 	}
+	if event.Event.Kind == scene.InputEventKeyDown && event.Event.Key == input.KeyEscape && m.messageEditor != nil {
+		m.closeMessageEditor()
+		return
+	}
 	if event.Event.Kind == scene.InputEventKeyDown && event.Event.Key == input.KeyEnter {
 		c := m.context.Content()
 		if field, ok := c.HTMLControl(c.Root(), "prompt"); ok && field == c.FocusedControl() {
@@ -344,21 +369,20 @@ func (m *Mod) handle(event module.Input) {
 
 // --- drawer drag ----------------------------------------------------------
 //
-// The grab bar drags the settings sheet down. A fast flick or a drag past the
-// halfway mark closes it; anything else springs back. Velocity is averaged over
-// the gesture rather than taken from the final sample, which is often zero.
+// Track travel toward the closing edge. Velocity is averaged over the gesture
+// because the final sample often repeats the last move.
 
 const (
 	drawerGrabID      = "drawer-grab"
 	drawerFlickSpeed  = 900  // px per second
 	drawerFlickMin    = 24   // px travelled before a flick counts
-	drawerCloseRatio  = 0.45 // fraction of the sheet height that closes it
+	drawerCloseRatio  = 0.45 // fraction of the drawer's travel that closes it
 	drawerSampleLimit = 8
 )
 
 type drawerSample struct {
-	at time.Time
-	dy float32
+	at     time.Time
+	offset float32
 }
 
 func (m *Mod) onDrawerDrag(event module.Input) bool {
@@ -366,13 +390,18 @@ func (m *Mod) onDrawerDrag(event module.Input) bool {
 		m.dragging = false
 		return false
 	}
+	position := event.Event.Y
+	if m.drawerPage == drawerHistory {
+		position = -event.Event.X
+	}
+	offset := max(position-m.dragStart, 0)
 	switch event.Event.Kind {
 	case scene.InputEventPress:
 		if !m.onGrabBar(event) {
 			return false
 		}
 		m.dragging = true
-		m.dragStartY = event.Event.Y
+		m.dragStart = position
 		m.dragSamples = m.dragSamples[:0]
 		m.dragSamples = append(m.dragSamples, drawerSample{time.Now(), 0})
 		m.setDrawerOffset(0)
@@ -381,9 +410,6 @@ func (m *Mod) onDrawerDrag(event module.Input) bool {
 		if !m.dragging {
 			return false
 		}
-		// Only downward travel moves the sheet; upward is ignored so the bar
-		// cannot be pushed past its resting position.
-		offset := max(event.Event.Y-m.dragStartY, 0)
 		m.appendDragSample(offset)
 		m.setDrawerOffset(offset)
 		return true
@@ -393,10 +419,9 @@ func (m *Mod) onDrawerDrag(event module.Input) bool {
 		}
 		m.dragging = false
 		if event.Event.Kind == scene.InputEventRelease {
-			offset := max(event.Event.Y-m.dragStartY, 0)
 			m.appendDragSample(offset)
 			flick := offset >= drawerFlickMin && m.dragVelocity() >= drawerFlickSpeed
-			if flick || offset >= m.drawerHeight()*drawerCloseRatio {
+			if flick || offset >= m.drawerTravel()*drawerCloseRatio {
 				m.dismissDrawer()
 				return true
 			}
@@ -436,7 +461,7 @@ func (m *Mod) appendDragSample(offset float32) {
 	}
 }
 
-// dragVelocity returns the downward speed in px per second over the samples
+// dragVelocity returns the closing speed in px per second over the samples
 // collected during the gesture.
 func (m *Mod) dragVelocity() float32 {
 	if len(m.dragSamples) < 2 {
@@ -447,11 +472,14 @@ func (m *Mod) dragVelocity() float32 {
 	if elapsed <= 0 {
 		return 0
 	}
-	return float32(float64(last.dy-first.dy) / elapsed)
+	return float32(float64(last.offset-first.offset) / elapsed)
 }
 
-func (m *Mod) drawerHeight() float32 {
+func (m *Mod) drawerTravel() float32 {
 	if bounds, ok := m.node("drawer").Bounds(); ok && bounds.Height > 0 {
+		if m.drawerPage == drawerHistory {
+			return bounds.Width
+		}
 		return bounds.Height
 	}
 	return 1
@@ -465,7 +493,11 @@ func (m *Mod) setDrawerOffset(offset float32) {
 		drawer.RemoveAttribute("style")
 		return
 	}
-	drawer.SetAttribute("style", "bottom: "+strconv.FormatFloat(-float64(offset), 'f', -1, 32)+"px")
+	edge := "bottom"
+	if m.drawerPage == drawerHistory {
+		edge = "left"
+	}
+	drawer.SetAttribute("style", edge+": "+strconv.FormatFloat(-float64(offset), 'f', -1, 32)+"px")
 }
 
 func (m *Mod) onClick(id string) {
@@ -493,8 +525,16 @@ func (m *Mod) onClick(id string) {
 		}
 	case "open-history":
 		m.setPanel(true)
-	case "open-settings", "back-settings", "back-plugin-settings", "back-language-settings", "back-about-settings":
+	case "open-settings", "back-settings", "back-plugin-settings", "back-chat-settings", "back-language-settings", "back-about-settings":
 		m.setDrawerPage(drawerSettings)
+	case "open-chat-settings":
+		if !m.loadingDir && m.drawerPage == drawerSettings {
+			m.openChatSettings()
+		}
+	case "save-model-context":
+		if m.drawerPage == drawerChatSettings {
+			m.saveModelContext()
+		}
 	case "open-about":
 		if m.drawerPage == drawerSettings {
 			m.setDrawerPage(drawerAbout)
@@ -602,12 +642,19 @@ func (m *Mod) onClick(id string) {
 			m.selectProviderProtocol(protocolOpenAI)
 		}
 	default:
+		if m.drawerPage == drawerClosed && m.picker == pickerClosed && m.handleMessageClick(id) {
+			return
+		}
 		if v := m.reasoningViews[id]; v != nil && m.drawerPage == drawerClosed && m.picker == pickerClosed {
 			v.expanded = !v.expanded
 			m.renderReasoningContent(v)
 		} else if v := m.toolViews[id]; v != nil && m.drawerPage == drawerClosed && m.picker == pickerClosed {
 			v.expanded = !v.expanded
 			m.renderToolOutput(v)
+		} else if group := m.toolGroups[id]; group != nil && m.drawerPage == drawerClosed && m.picker == pickerClosed {
+			group.expanded = !group.expanded
+			group.toggle.SetAttribute("aria-expanded", strconv.FormatBool(group.expanded))
+			group.content.SetHidden(!group.expanded)
 		} else if model, ok := strings.CutPrefix(id, "pick-model-"); ok && m.picker == pickerModels {
 			m.chooseModel(model)
 		} else if effort, ok := strings.CutPrefix(id, "model-effort-"); ok && m.picker == pickerModelEffort {
@@ -673,6 +720,7 @@ const (
 	drawerProviderForm
 	drawerPlugins
 	drawerPluginForm
+	drawerChatSettings
 	drawerLanguage
 	drawerAbout
 )
@@ -704,8 +752,9 @@ func (m *Mod) setDrawerPage(page drawerPage) {
 	if m.drawerPage == drawerProviders && page != drawerProviders {
 		m.resetProviderSwipe()
 	}
-	if page != drawerHistory {
+	if m.drawerPage == drawerHistory && page != drawerHistory {
 		m.resetHistorySwipe()
+		m.clearHistoryRows()
 	}
 	m.drawerPage = page
 	m.dragging = false
@@ -716,12 +765,18 @@ func (m *Mod) setDrawerPage(page drawerPage) {
 		m.setAttachMenu(false)
 	}
 	m.node("panel").SetHidden(page == drawerClosed)
+	if page == drawerHistory {
+		m.node("drawer").SetAttribute("class", "history-drawer")
+	} else {
+		m.node("drawer").RemoveAttribute("class")
+	}
 	m.node("history-page").SetHidden(page != drawerHistory)
 	m.node("drawer-scroll").SetHidden(page != drawerSettings)
 	m.node("providers-page").SetHidden(page != drawerProviders)
 	m.node("provider-form").SetHidden(page != drawerProviderForm)
 	m.node("plugins-page").SetHidden(page != drawerPlugins)
 	m.node("plugin-form").SetHidden(page != drawerPluginForm)
+	m.node("chat-settings-page").SetHidden(page != drawerChatSettings)
 	m.node("language-page").SetHidden(page != drawerLanguage)
 	m.node("about-page").SetHidden(page != drawerAbout)
 	m.renderDrawerLabel()
@@ -745,12 +800,19 @@ func (m *Mod) renderDrawerLabel() {
 		key = "plugins.title"
 	case drawerPluginForm:
 		key = "plugins.add"
+	case drawerChatSettings:
+		key = "chat.title"
 	case drawerLanguage:
 		key = "language.title"
 	case drawerAbout:
 		key = "about.title"
 	}
 	m.node("drawer").SetAttribute("aria-label", m.tr(key))
+	grabLabel := "drawer.drag"
+	if m.drawerPage == drawerHistory {
+		grabLabel = "drawer.dragLeft"
+	}
+	m.node(drawerGrabID).SetAttribute("aria-label", m.tr(grabLabel))
 }
 
 // setAttachMenu shows or hides the popup anchored to the + button. The scrim
@@ -799,5 +861,5 @@ func (m *Mod) setPluginStatus(id, text string) {
 }
 
 func (m *Mod) appendSystem(text string) {
-	m.appendMessage(message{Role: "system", Text: text})
+	m.appendMessage(message{Role: "system", Text: text}, -1, false)
 }

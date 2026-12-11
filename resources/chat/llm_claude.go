@@ -8,6 +8,8 @@ import (
 	"strings"
 )
 
+const defaultClaudeOutputLimit = 8192
+
 type claudeRequest struct {
 	Model        string            `json:"model"`
 	Messages     []claudeMessage   `json:"messages"`
@@ -15,7 +17,6 @@ type claudeRequest struct {
 	MaxTokens    int               `json:"max_tokens"`
 	Stream       bool              `json:"stream"`
 	Tools        []claudeTool      `json:"tools,omitempty"`
-	ToolChoice   map[string]string `json:"tool_choice,omitempty"`
 	Thinking     map[string]string `json:"thinking,omitempty"`
 	OutputConfig map[string]string `json:"output_config,omitempty"`
 }
@@ -62,7 +63,11 @@ func claudeSupportsEffort(model string) bool {
 }
 
 func makeClaudeRequest(request chatRequest) claudeRequest {
-	out := claudeRequest{Model: request.Model, MaxTokens: 8192, Stream: request.Stream}
+	maxTokens := request.MaxOutputTokens
+	if maxTokens <= 0 {
+		maxTokens = defaultClaudeOutputLimit
+	}
+	out := claudeRequest{Model: request.Model, MaxTokens: maxTokens, Stream: request.Stream}
 	if claudeSupportsEffort(request.Model) && request.ReasoningEffort != "" {
 		effort := request.ReasoningEffort
 		if effort == "minimal" {
@@ -74,9 +79,6 @@ func makeClaudeRequest(request chatRequest) claudeRequest {
 	for _, tool := range request.Tools {
 		f := tool.Function
 		out.Tools = append(out.Tools, claudeTool{Name: f.Name, Description: f.Description, InputSchema: f.Parameters})
-	}
-	if request.final && len(out.Tools) > 0 {
-		out.ToolChoice = map[string]string{"type": "none"}
 	}
 	for _, message := range request.Messages {
 		role := message.Role
@@ -129,9 +131,13 @@ func claudeMessageBlocks(message chatMessage) []claudeBlock {
 }
 
 type claudeStreamEvent struct {
-	Type  string      `json:"type"`
-	Index int         `json:"index"`
-	Block claudeBlock `json:"content_block"`
+	Type    string      `json:"type"`
+	Index   int         `json:"index"`
+	Block   claudeBlock `json:"content_block"`
+	Usage   tokenUsage  `json:"usage"`
+	Message struct {
+		Usage tokenUsage `json:"usage"`
+	} `json:"message"`
 	Delta struct {
 		Type        string `json:"type"`
 		Text        string `json:"text"`
@@ -154,6 +160,7 @@ func readClaudeStream(reader *sseReader, onDelta func(string, string)) (chatMess
 	}
 	blocks := make(map[int]*streamedBlock)
 	var stopReason string
+	var usage tokenUsage
 	for {
 		data, ok, err := reader.next()
 		if err != nil {
@@ -170,6 +177,8 @@ func readClaudeStream(reader *sseReader, onDelta func(string, string)) (chatMess
 			return chatMessage{}, fmt.Errorf("Claude：%s", event.Error.Message)
 		}
 		switch event.Type {
+		case "message_start":
+			usage = event.Message.Usage
 		case "content_block_start":
 			entry := &streamedBlock{block: event.Block}
 			blocks[event.Index] = entry
@@ -198,6 +207,10 @@ func readClaudeStream(reader *sseReader, onDelta func(string, string)) (chatMess
 				entry.input.WriteString(event.Delta.PartialJSON)
 			}
 		case "message_delta":
+			usage.Input = max(usage.Input, event.Usage.Input)
+			usage.CacheRead = max(usage.CacheRead, event.Usage.CacheRead)
+			usage.CacheWrite = max(usage.CacheWrite, event.Usage.CacheWrite)
+			usage.Output = max(usage.Output, event.Usage.Output)
 			if event.Delta.StopReason != "" {
 				stopReason = event.Delta.StopReason
 			}
@@ -205,8 +218,15 @@ func readClaudeStream(reader *sseReader, onDelta func(string, string)) (chatMess
 			if stopReason == "refusal" {
 				return chatMessage{}, appError("error.claudeRefused")
 			}
-			answer := chatMessage{Role: "assistant"}
+			answer := chatMessage{Role: "assistant", usageTokens: usage.count()}
 			if stopReason == "max_tokens" {
+				answer.outputCapped = true
+				for _, entry := range blocks {
+					if entry.block.Type == "tool_use" {
+						answer.toolCallsStarted = true
+						break
+					}
+				}
 				return answer, nil
 			}
 			for _, index := range slices.Sorted(maps.Keys(blocks)) {

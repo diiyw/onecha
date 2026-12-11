@@ -138,6 +138,18 @@ func (m *Mod) setLanguage(language uiLanguage) {
 	for _, view := range m.toolViews {
 		m.renderToolActivity(view, view.activity)
 	}
+	for _, group := range m.toolGroups {
+		m.renderToolGroupStatus(group)
+	}
+	for row, status := range m.compactionViews {
+		m.renderCompactionStatus(row, status)
+	}
+	for _, view := range m.userMessageViews {
+		m.renderMessageActions(view)
+	}
+	if m.messageEditor != nil {
+		m.renderMessageEditor(m.messageEditor)
+	}
 	m.updateComposer()
 }
 

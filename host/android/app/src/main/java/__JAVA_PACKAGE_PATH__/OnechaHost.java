@@ -2,6 +2,7 @@ package __JAVA_PACKAGE__;
 
 import android.app.Activity;
 import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.net.Uri;
 import android.provider.OpenableColumns;
@@ -10,6 +11,7 @@ import android.webkit.MimeTypeMap;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -31,6 +33,7 @@ public final class OnechaHost {
 	private static final int KIND_SECRET_DELETE = 5;
 	private static final int KIND_FILES_DIR = 6;
 	private static final int KIND_INSTALL_UPDATE = 7;
+	private static final int KIND_COPY_TEXT = 9;
 
 	private static final int REQUEST_PICK = 4107;
 	private static final int MAX_PICK_BYTES = 16 * 1024 * 1024;
@@ -85,9 +88,23 @@ public final class OnechaHost {
 			case KIND_INSTALL_UPDATE:
 				startUpdate(sequence, OnechaNative.hostCommandText());
 				break;
+			case KIND_COPY_TEXT:
+				copyText(sequence);
+				break;
 			default:
 				OnechaNative.hostComplete(sequence, 1, "unknown host command", null, 0);
 				break;
+		}
+	}
+
+	private static void copyText(long sequence) {
+		try {
+			ClipboardManager clipboard = activity.getSystemService(ClipboardManager.class);
+			byte[] bytes = Base64.decode(OnechaNative.hostCommandText(), Base64.DEFAULT);
+			clipboard.setPrimaryClip(ClipData.newPlainText("Onecha", new String(bytes, StandardCharsets.UTF_8)));
+			OnechaNative.hostComplete(sequence, 0, "", null, 0);
+		} catch (RuntimeException error) {
+			OnechaNative.hostComplete(sequence, 1, error.toString(), null, 0);
 		}
 	}
 

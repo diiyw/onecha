@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/scene"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
@@ -34,6 +35,7 @@ func TestHistoryKeepsBackgroundReplyAndRestoresConversation(t *testing.T) {
 	}
 	release := make(chan struct{})
 	startAnswer := make(chan struct{})
+	oldRequestCanceled := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/models":
@@ -48,6 +50,12 @@ func TestHistoryKeepsBackgroundReplyAndRestoresConversation(t *testing.T) {
 			}
 			fmt.Fprint(w, `{"data":[{"id":"local-chat"},{"id":"second-model"}]}`)
 			return
+		case r.Method == http.MethodGet && r.URL.Path == "/edited/models":
+			if r.Header.Get("Authorization") != "Bearer second-test" {
+				t.Error("edited provider did not reuse its saved key")
+			}
+			fmt.Fprint(w, `{"data":[{"id":"edited-model"}]}`)
+			return
 		case r.Method == http.MethodPost && r.URL.Path == "/second/chat/completions":
 			if r.Header.Get("Authorization") != "Bearer second-test" {
 				t.Error("chat request did not use the selected provider's key")
@@ -56,11 +64,41 @@ func TestHistoryKeepsBackgroundReplyAndRestoresConversation(t *testing.T) {
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
+		var request struct {
+			Messages []struct{ Role, Content string }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+			return
+		}
+		if len(request.Messages) == 0 {
+			t.Error("chat request has no messages")
+			return
+		}
+		switch request.Messages[len(request.Messages)-1].Content {
+		case "待编辑的消息":
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"编辑前的回复\"}}]}\n\ndata: [DONE]\n\n")
+			return
+		case "之后的追问":
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"正在生成的旧回复\"}}]}\n\n")
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+			close(oldRequestCanceled)
+			return
+		case "**编辑后的消息**":
+			messages := request.Messages
+			if len(messages) != 4 || messages[1].Content != "**第一句话**" ||
+				messages[2].Role != "assistant" || !strings.Contains(messages[2].Content, "历史回复") {
+				t.Errorf("edited request should include only the preceding turn and edited message: %+v", messages)
+			}
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"重新生成的回复\"}}]}\n\ndata: [DONE]\n\n")
+			return
+		}
 		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"**思考内容**\"}}]}\n\n")
 		w.(http.Flusher).Flush()
 		select {
 		case <-startAnswer:
-			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"**流式回复**\\n\\n\"}}]}\n\n")
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"**流式回复** 🌦️👍🏽👩‍💻🇨🇳\\n\\n\"}}]}\n\n")
 			w.(http.Flusher).Flush()
 		case <-r.Context().Done():
 			return
@@ -72,7 +110,11 @@ func TestHistoryKeepsBackgroundReplyAndRestoresConversation(t *testing.T) {
 		}
 	}))
 	t.Cleanup(server.Close)
-	h := newDragHarness(t)
+	var clipboard string
+	h := newDragHarnessWithHost(t, &module.Host{SetClipboardText: func(value string, complete func(bool)) {
+		clipboard = value
+		complete(true)
+	}})
 	typeText := func(id, value string) {
 		t.Helper()
 		if err := h.runtime.HandleHTMLEvent(htmlui.Event{Entity: h.page, ID: id, Kind: htmlui.EventInput, Value: value}); err != nil {
@@ -143,16 +185,25 @@ func TestHistoryKeepsBackgroundReplyAndRestoresConversation(t *testing.T) {
 	typeText("prompt", "**第一句话**")
 	h.click("send")
 	const reasoningToggle, reasoningContent = "reasoning-toggle-0", "reasoning-toggle-0-content"
+	const analysisToggle = "tool-group-toggle-0"
+	waitForMarkup(analysisToggle, ">深度分析：思考<")
+	if !h.hidden(analysisToggle+"-content") || !strings.Contains(markup(analysisToggle+"-content"), reasoningToggle) {
+		t.Fatal("the first thought should already be inside the collapsed analysis group")
+	}
 	if !h.hidden(reasoningContent) || !strings.Contains(markup(reasoningToggle), "正在思考") {
 		t.Fatal("reasoning did not start collapsed", markup(reasoningToggle))
 	}
 	if !strings.Contains(markup("transcript"), "<strong>第一句话</strong>") {
 		t.Fatal("user message was not rendered as Markdown")
 	}
+	h.click(analysisToggle)
 	h.click(reasoningToggle)
 	waitForMarkup(reasoningContent, "<strong>思考内容</strong>")
 	close(startAnswer)
 	waitForMarkup("transcript", "<strong>流式回复</strong>")
+	for _, stem := range []string{"1f326", "1f44d-1f3fd", "1f469-200d-1f4bb", "1f1e8-1f1f3"} {
+		waitForMarkup("transcript", `src="emoji://`+stem+`"`)
+	}
 	if h.hidden(reasoningContent) || !strings.Contains(markup(reasoningToggle), "已思考") {
 		t.Fatal("the expanded reasoning panel did not switch to completed", markup(reasoningToggle))
 	}
@@ -219,6 +270,7 @@ func TestHistoryKeepsBackgroundReplyAndRestoresConversation(t *testing.T) {
 	if !h.hidden(deleteID) || h.hidden("history-page") {
 		t.Fatal("Escape should close the row action")
 	}
+	h.click("settings-scrim")
 	h.click("new-chat")
 	typeText("prompt", "未发送的草稿")
 	close(release)
@@ -245,10 +297,57 @@ func TestHistoryKeepsBackgroundReplyAndRestoresConversation(t *testing.T) {
 	}
 	h.click("open-history")
 	h.click("chat-" + id)
+	waitForMarkup(analysisToggle, ">深度分析<")
 	if got := markup("transcript"); !strings.Contains(got, "<td>历史回复</td>") || strings.Contains(got, "未发送的草稿") || !h.hidden(reasoningContent) {
 		t.Fatal("wrong conversation", got)
 	}
+	if h.hidden("message-copy-0") || h.hidden("message-edit-0") || h.top("message-copy-0") != h.top("message-edit-0") {
+		t.Fatal("copy and edit should be visible on the same row")
+	}
+	h.click("message-copy-0")
+	waitForMarkup("transcript", ">已复制<")
+	if clipboard != "**第一句话**" {
+		t.Fatalf("copied text = %q", clipboard)
+	}
+	h.click("message-edit-0")
+	editor, ok := htmlui.ControlByID(h.world, h.page, "message-edit-input")
+	if !ok || htmlui.ControlValue(h.world, editor) != "**第一句话**" {
+		t.Fatal("editor did not load the original Markdown")
+	}
+	typeText("message-edit-input", "取消的修改")
+	h.click("message-edit-cancel")
+	if got := markup("transcript"); strings.Contains(got, "取消的修改") || !strings.Contains(got, "<strong>第一句话</strong>") {
+		t.Fatal("cancel did not restore the original message", got)
+	}
+	typeText("prompt", "待编辑的消息")
+	h.click("send")
+	waitForMarkup("transcript", "编辑前的回复")
+	waitForMarkup("stop", " hidden")
+	typeText("prompt", "之后的追问")
+	h.click("send")
+	waitForMarkup("transcript", "正在生成的旧回复")
+	h.click("message-edit-2")
+	typeText("message-edit-input", "**编辑后的消息**")
+	h.click("message-edit-send")
+	waitForMarkup("transcript", "<strong>编辑后的消息</strong>")
+	waitForMarkup("transcript", "重新生成的回复")
+	waitForMarkup("stop", " hidden")
+	select {
+	case <-oldRequestCanceled:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the superseded request was not canceled")
+	}
+	if got := markup("transcript"); !strings.Contains(got, "<strong>第一句话</strong>") ||
+		!strings.Contains(got, "<td>历史回复</td>") || strings.Contains(got, "待编辑的消息") ||
+		strings.Contains(got, "编辑前的回复") || strings.Contains(got, "之后的追问") || strings.Contains(got, "正在生成的旧回复") {
+		t.Fatal("edit did not replace the conversation from the edited message onward", got)
+	}
 	h.click("open-history")
+	if got := markup("history-list"); strings.Count(got, `id="history-row-`) != 1 ||
+		!strings.Contains(got, chatID) || !strings.Contains(markup(chatID), `aria-current="true"`) {
+		t.Fatal("edit switched away from the current conversation", got)
+	}
+	h.click("settings-scrim")
 	h.click("new-chat")
 	field, _ := htmlui.ControlByID(h.world, h.page, "prompt")
 	if got := htmlui.ControlValue(h.world, field); got != "未发送的草稿" {
@@ -274,6 +373,14 @@ func TestHistoryKeepsBackgroundReplyAndRestoresConversation(t *testing.T) {
 	if toggleID == "" {
 		t.Fatal("missing provider switch", providers)
 	}
+	editID := "provider-edit-" + strings.TrimPrefix(toggleID, "provider-toggle-")
+	h.click(editID)
+	typeText("base-url", server.URL+"/edited")
+	h.click("provider-response")
+	h.click("save-provider")
+	if h.hidden("providers-page") {
+		t.Fatal("saving with the key left blank failed", markup("provider-status"))
+	}
 	h.click(toggleID)
 	if got := markup(toggleID); !strings.Contains(got, `aria-checked="false"`) {
 		t.Fatal("provider switch did not turn off", got)
@@ -286,6 +393,14 @@ func TestHistoryKeepsBackgroundReplyAndRestoresConversation(t *testing.T) {
 
 	h = newDragHarness(t)
 	h.click("open-providers")
+	h.click(editID)
+	if !strings.Contains(markup("provider-response"), `aria-checked="true"`) ||
+		!strings.Contains(markup("provider-model-list"), "second-model") {
+		t.Fatal("edited protocol and saved models did not survive restart")
+	}
+	h.click("fetch-models")
+	waitForMarkup("provider-model-list", "edited-model")
+	h.click("cancel-provider")
 	if got := markup(toggleID); !strings.Contains(got, `aria-checked="false"`) {
 		t.Fatal("disabled state did not survive restart", got)
 	}
@@ -297,7 +412,8 @@ func TestHistoryKeepsBackgroundReplyAndRestoresConversation(t *testing.T) {
 
 	h.click("back-history")
 	h.click("chat-" + id)
-	if got := markup("transcript"); !strings.Contains(got, "第一句话") || !strings.Contains(got, "历史回复") {
+	if got := markup("transcript"); !strings.Contains(got, "第一句话") || !strings.Contains(got, "历史回复") ||
+		!strings.Contains(got, "编辑后的消息") || !strings.Contains(got, "重新生成的回复") || strings.Contains(got, "之后的追问") {
 		t.Fatal("conversation after restart", got)
 	}
 	h.click("open-history")
@@ -348,6 +464,7 @@ func TestComposerSendsCommandTextAndRunsModelToolCall(t *testing.T) {
 	const httpOutputEnd = "End of forecast"
 	const autoOutput = "Automatically approved."
 	releaseHTTP := make(chan struct{})
+	releaseFinal := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/weather":
@@ -398,14 +515,23 @@ func TestComposerSendsCommandTextAndRunsModelToolCall(t *testing.T) {
 				fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"reasoning_content\":%q}}]}\n\n", delta)
 			}
 			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%q}}]}\n\n", progress)
-			modelTools := []string{"skill://demo", "http://" + r.Host + "/weather", "http://" + r.Host + "/deny",
+			modelTools := []string{"http://" + r.Host + "/weather", "skill://demo", "http://" + r.Host + "/deny",
 				"http://" + r.Host + "/auto-pending", "http://" + r.Host + "/auto-next"}
 			for index, uri := range modelTools {
 				args, _ := json.Marshal(map[string]string{"uri": uri})
 				fmt.Fprintf(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":%d,"id":"call_%d","type":"function","function":{"name":"use","arguments":%q}}]}}]}`+"\n\n", index, index, args)
 			}
 		case "tool":
-			outputs := []string{"Loaded from skill.", httpOutput, "用户拒绝了本次调用", autoOutput, autoOutput}
+			if last.ToolCallID == "final_check" {
+				select {
+				case <-releaseFinal:
+				case <-r.Context().Done():
+					return
+				}
+				fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%q}}]}\n", final)
+				break
+			}
+			outputs := []string{httpOutput, "Loaded from skill.", "用户拒绝了本次调用", autoOutput, autoOutput}
 			const toolResultStart = 3 // system, user, and assistant messages
 			if len(request.Messages) != toolResultStart+len(outputs) {
 				t.Errorf("unexpected request messages %+v", request.Messages)
@@ -418,13 +544,13 @@ func TestComposerSendsCommandTextAndRunsModelToolCall(t *testing.T) {
 				}
 			}
 			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"reasoning_content\":%q}}]}\n\n", secondThought)
-			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%q}}]}\n", final)
+			fmt.Fprintln(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"final_check","type":"function","function":{"name":"use","arguments":"{\"uri\":\"skill://missing\"}"}}]}}]}`)
 		default:
 			t.Errorf("unexpected role %q", last.Role)
 		}
 		fmt.Fprint(w, "\ndata: [DONE]\n\n")
 	}))
-	defer server.Close()
+	t.Cleanup(server.Close)
 	appDir := filepath.Join(dir, "onecha")
 	settings := fmt.Sprintf(`{"channels":[{"id":"test","protocol":"openai","baseUrl":%q,"model":"local","enabled":true}]}`, server.URL)
 	if err := os.WriteFile(filepath.Join(appDir, "settings.json"), []byte(settings), 0600); err != nil {
@@ -471,25 +597,55 @@ func TestComposerSendsCommandTextAndRunsModelToolCall(t *testing.T) {
 		}
 	}
 	waitFor("tool-detail", "/weather")
-	waitFor("tool-toggle-0", "已完成")
-	waitFor("tool-toggle-0", "技能 · demo")
-	waitFor("tool-toggle-1", "等待授权")
+	const httpToggle, httpContent = "tool-toggle-0", "tool-toggle-0-content"
+	waitFor(httpToggle, "等待授权")
+	const firstGroup = "tool-group-toggle-0"
+	const groupToggle = "tool-group-toggle-1"
+	const groupContent = groupToggle + "-content"
+	const runningLabel = ">深度分析：网络请求<"
+	const finishedLabel = ">深度分析<"
+	waitFor(firstGroup, finishedLabel)
+	waitFor(groupToggle, runningLabel)
+	waitFor(firstGroup, `src="icon://chevron-right"`)
+	waitFor(groupToggle, `src="icon://chevron-right"`)
+	waitFor(groupToggle, `src="icon://loader-circle"`)
+	waitFor(groupToggle, `class="icon spinner"`)
+	if !h.hidden(groupContent) {
+		t.Fatal("the first tool call should already be grouped and collapsed")
+	}
 	const firstToggle, secondToggle = "reasoning-toggle-0", "reasoning-toggle-1"
 	const firstContent, secondContent = firstToggle + "-content", secondToggle + "-content"
+	if !strings.Contains(markup(firstGroup+"-content"), firstToggle) || !strings.Contains(markup(groupContent), httpToggle) || markup("tool-toggle-1") != "" {
+		t.Fatal("the progress message should separate the first thought from the pending request")
+	}
+	for _, id := range []string{firstToggle, httpToggle} {
+		node, _ := htmlui.NodeByID(h.world, h.page, id)
+		if _, visible := node.Bounds(); visible {
+			t.Fatalf("%s is visible outside the collapsed analysis group", id)
+		}
+	}
+	h.click(firstGroup)
+	if !h.hidden(groupContent) {
+		t.Fatal("opening the first analysis group also opened the second")
+	}
+	h.click(groupToggle)
 	waitFor(firstToggle, "已思考")
 	h.click(firstToggle)
 	waitFor(firstContent, "<strong>"+firstThought+"</strong>")
-	const httpToggle, httpContent = "tool-toggle-1", "tool-toggle-1-content"
-	waitFor(httpToggle, "HTTP 请求")
+	waitFor(httpToggle, "网络请求")
 	if h.hidden("tool-approval") || !h.hidden(httpContent) || !strings.Contains(markup(httpToggle), `aria-expanded="false"`) {
 		t.Fatal("approval or initial collapse state is incorrect")
 	}
 	h.click("tool-allow")
 	waitFor(httpToggle, "执行中")
+	waitFor(groupToggle, runningLabel)
+	waitFor(groupToggle, `aria-expanded="true"`)
 	h.click(httpToggle)
 	waitFor(httpContent, "等待工具输出")
 	close(releaseHTTP)
 	waitFor("tool-detail", "/deny")
+	waitFor("tool-toggle-1", "已完成")
+	waitFor("tool-toggle-1", "技能 · demo")
 	waitFor(httpToggle, "已完成")
 	waitFor(httpContent, httpOutputEnd)
 	output, _ := htmlui.NodeByID(h.world, h.page, httpContent)
@@ -522,26 +678,51 @@ func TestComposerSendsCommandTextAndRunsModelToolCall(t *testing.T) {
 	waitFor("approval-icon", `src="icon://shield-orange"`)
 	waitFor("tool-toggle-3", "已完成")
 	waitFor("tool-toggle-4", "已完成")
+	waitFor("tool-toggle-5", "执行失败")
+	waitFor(groupToggle, ">深度分析：思考<")
+	waitFor(groupToggle, `class="icon spinner"`)
+	close(releaseFinal)
 	waitFor("transcript", final)
 	assertTimeline := func() {
 		t.Helper()
 		transcript := markup("transcript")
 		remaining := transcript
-		for _, entry := range []string{firstToggle + "\"", progress, "tool-toggle-0\"", "tool-toggle-4\"", secondToggle + "\"", final} {
+		for _, entry := range []string{firstGroup + "\"", firstToggle + "\"", progress, groupToggle + "\"", "tool-toggle-0\"", "tool-toggle-4\"", secondToggle + "\"", "tool-toggle-5\"", final} {
 			_, after, found := strings.Cut(remaining, entry)
 			if !found {
 				t.Fatalf("timeline entry %q is missing or out of order: %s", entry, transcript)
 			}
 			remaining = after
 		}
+		details := markup(groupContent)
+		if strings.Contains(details, firstToggle) || !strings.Contains(details, secondToggle) || strings.Contains(details, progress) || strings.Contains(details, final) || strings.Count(transcript, `class="message-disclosure tool-group"`) != 2 {
+			t.Fatal("expected two chronological analysis groups on either side of the progress message", transcript)
+		}
 	}
 	assertTimeline()
+	waitFor(groupToggle, finishedLabel)
+	waitFor(groupToggle, `src="icon://check-complete"`)
+	waitFor(groupToggle, `data-status="complete"`)
+	if strings.Contains(markup(groupToggle), "spinner") {
+		t.Fatal("completed tool group still has a spinning icon")
+	}
+	if h.hidden(groupContent) {
+		t.Fatal("new tool calls collapsed the open group")
+	}
 	waitFor(secondToggle, "已思考")
 	if h.hidden(firstContent) || !h.hidden(secondContent) {
 		t.Fatal("the second thought did not get its own collapsed panel")
 	}
 	h.click(secondToggle)
 	waitFor(secondContent, secondThought)
+	h.click(groupToggle)
+	if !h.hidden(groupContent) {
+		t.Fatal("tool group did not collapse")
+	}
+	h.click(groupToggle)
+	if h.hidden(groupContent) || h.hidden(secondContent) {
+		t.Fatal("reopening the tool group lost the expanded thought")
+	}
 	h.click(firstToggle)
 	if !h.hidden(firstContent) || h.hidden(secondContent) || strings.Contains(markup(firstContent), secondThought) {
 		t.Fatal("reasoning panels did not keep independent content and expansion")
@@ -592,6 +773,14 @@ func TestComposerSendsCommandTextAndRunsModelToolCall(t *testing.T) {
 	h.click("open-history")
 	h.click("chat-" + chatID)
 	assertTimeline()
+	waitFor(firstGroup, finishedLabel)
+	waitFor(groupToggle, finishedLabel)
+	waitFor(groupToggle, `src="icon://check-complete"`)
+	if !h.hidden(firstGroup+"-content") || !h.hidden(groupContent) {
+		t.Fatal("both restored analysis groups should be collapsed")
+	}
+	h.click(firstGroup)
+	h.click(groupToggle)
 	waitFor(firstToggle, "已思考")
 	waitFor(secondToggle, "已思考")
 	if !h.hidden(firstContent) || !h.hidden(secondContent) {
@@ -602,7 +791,7 @@ func TestComposerSendsCommandTextAndRunsModelToolCall(t *testing.T) {
 	h.click(secondToggle)
 	waitFor(secondContent, secondThought)
 	waitFor(httpToggle, "已完成")
-	waitFor(httpToggle, "HTTP 请求")
+	waitFor(httpToggle, "网络请求")
 	if !h.hidden(httpContent) {
 		t.Fatal("restored tool output was expanded by default")
 	}
@@ -610,9 +799,17 @@ func TestComposerSendsCommandTextAndRunsModelToolCall(t *testing.T) {
 	waitFor(httpContent, httpOutput)
 	h.click("open-history")
 	h.click("chat-legacy")
+	waitFor(firstGroup, finishedLabel)
+	waitFor(groupToggle, finishedLabel)
+	_, afterLegacyText, found := strings.Cut(markup("transcript"), "Legacy answer")
+	if !found || !strings.Contains(afterLegacyText, groupToggle) {
+		t.Fatal("legacy tool notices should follow the assistant text in their own group")
+	}
+	h.click(firstGroup)
 	waitFor(firstToggle, "已思考")
 	h.click(firstToggle)
 	waitFor(firstContent, "Legacy thought")
+	h.click(groupToggle)
 	waitFor("tool-toggle-0", "已完成")
 	waitFor("tool-toggle-1", "执行失败")
 	waitFor("tool-toggle-2", "资源调用")

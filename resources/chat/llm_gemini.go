@@ -10,7 +10,6 @@ type geminiRequest struct {
 	Contents          []geminiContent `json:"contents"`
 	SystemInstruction *geminiContent  `json:"systemInstruction,omitempty"`
 	Tools             []geminiTool    `json:"tools,omitempty"`
-	ToolConfig        map[string]any  `json:"toolConfig,omitempty"`
 	GenerationConfig  map[string]any  `json:"generationConfig,omitempty"`
 }
 
@@ -73,8 +72,14 @@ func geminiThinkingLevel(model, effort string) string {
 
 func makeGeminiRequest(request chatRequest) geminiRequest {
 	var out geminiRequest
+	if request.MaxOutputTokens > 0 {
+		out.GenerationConfig = map[string]any{"maxOutputTokens": request.MaxOutputTokens}
+	}
 	if level := geminiThinkingLevel(request.Model, request.ReasoningEffort); level != "" {
-		out.GenerationConfig = map[string]any{"thinkingConfig": map[string]any{"thinkingLevel": level, "includeThoughts": true}}
+		if out.GenerationConfig == nil {
+			out.GenerationConfig = make(map[string]any)
+		}
+		out.GenerationConfig["thinkingConfig"] = map[string]any{"thinkingLevel": level, "includeThoughts": true}
 	}
 	if len(request.Tools) > 0 {
 		var tools geminiTool
@@ -83,9 +88,6 @@ func makeGeminiRequest(request chatRequest) geminiRequest {
 			tools.Declarations = append(tools.Declarations, geminiFunction{Name: f.Name, Description: f.Description, Parameters: f.Parameters})
 		}
 		out.Tools = []geminiTool{tools}
-		if request.final {
-			out.ToolConfig = map[string]any{"functionCallingConfig": map[string]string{"mode": "NONE"}}
-		}
 	}
 	for _, message := range request.Messages {
 		role := message.Role
@@ -151,6 +153,12 @@ func geminiMessageParts(message chatMessage) []geminiPart {
 }
 
 type geminiStreamChunk struct {
+	Usage struct {
+		Input    int `json:"promptTokenCount"`
+		Output   int `json:"candidatesTokenCount"`
+		Thoughts int `json:"thoughtsTokenCount"`
+		Total    int `json:"totalTokenCount"`
+	} `json:"usageMetadata"`
 	Candidates []struct {
 		Index        int           `json:"index"`
 		Content      geminiContent `json:"content"`
@@ -178,6 +186,9 @@ func readGeminiStream(reader *sseReader, onDelta func(string, string)) (chatMess
 		var chunk geminiStreamChunk
 		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
 			return chatMessage{}, appError("error.geminiDecode", err)
+		}
+		if tokens := (tokenUsage{Input: chunk.Usage.Input, Output: chunk.Usage.Output + chunk.Usage.Thoughts, Total: chunk.Usage.Total}).count(); tokens > 0 {
+			answer.usageTokens = tokens
 		}
 		if chunk.Error != nil {
 			return chatMessage{}, fmt.Errorf("Gemini：%s", chunk.Error.Message)
@@ -216,7 +227,9 @@ func readGeminiStream(reader *sseReader, onDelta func(string, string)) (chatMess
 			case "STOP":
 				return answer, nil
 			case "MAX_TOKENS":
+				answer.toolCallsStarted = len(answer.ToolCalls) > 0
 				answer.ToolCalls = nil
+				answer.outputCapped = true
 				return answer, nil
 			default:
 				return chatMessage{}, appError("error.geminiStopped", candidate.FinishReason)

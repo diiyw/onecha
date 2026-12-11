@@ -14,9 +14,9 @@ type toolApproval struct {
 	reply  chan bool
 }
 
-func (m *Mod) confirmTool(ctx context.Context, chat *conversation, detail string) error {
+func (m *Mod) confirmTool(ctx context.Context, detail string, report func(workerResult)) error {
 	a := &toolApproval{ctx: ctx, detail: detail, reply: make(chan bool, 1)}
-	m.submit(workerResult{kind: "approval", chat: chat, approval: a})
+	report(workerResult{kind: "approval", approval: a})
 	select {
 	case allowed := <-a.reply:
 		if allowed {

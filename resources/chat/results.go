@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/diiyw/onecha/resources/chat/host"
@@ -11,10 +12,13 @@ import (
 
 // applyResult applies one background outcome on the Onix thread.
 func (m *Mod) applyResult(result workerResult) {
-	if result.chat != nil && result.chat.deleted {
-		return
-	}
 	switch result.kind {
+	case "thumbnail":
+		if m.images.finish(result.thumbnail) {
+			m.refreshImageProvider()
+		}
+	case "clipboard":
+		m.finishMessageCopy(result.clipboard, result.copied)
 	case "update-check":
 		m.finishUpdateCheck(result.update, result.err)
 	case "update-open":
@@ -26,6 +30,8 @@ func (m *Mod) applyResult(result workerResult) {
 		entry.Parts = append(entry.Parts, messagePart{kind: partReasoning, thinking: true})
 	case "retry-start":
 		m.restartRound(result.chat)
+	case "compaction":
+		m.applyCompaction(result.chat, result.compaction)
 	case "retry-confirmation":
 		if result.retry.ctx.Err() != nil {
 			return
@@ -81,22 +87,53 @@ func (m *Mod) applyResult(result workerResult) {
 	}
 }
 
+func (m *Mod) applyCompaction(chat *conversation, status compactionStatus) {
+	entry := &chat.Messages[chat.answer]
+	if status == compactionRunning {
+		entry.finishReasoning()
+		entry.Parts = append(entry.Parts, messagePart{kind: partCompaction, text: string(status)})
+	} else if part := entry.lastPart(); part != nil && part.kind == partCompaction {
+		part.text = string(status)
+		entry.Parts = append(entry.Parts, messagePart{kind: partReasoning, thinking: true})
+	}
+	m.renderAnswer(chat)
+}
+
 func (m *Mod) restartRound(chat *conversation) {
 	entry := &chat.Messages[chat.answer]
 	start := chat.roundStart
-	clear(entry.Parts[start:])
-	entry.Parts = append(entry.Parts[:start], messagePart{kind: partReasoning, thinking: true})
+	kept := entry.Parts[:start]
+	for _, part := range entry.Parts[start:] {
+		if part.kind == partCompaction {
+			kept = append(kept, part)
+		}
+	}
+	clear(entry.Parts[len(kept):])
+	chat.roundStart = len(kept)
+	entry.Parts = append(kept, messagePart{kind: partReasoning, thinking: true})
 	if chat == m.active && m.answerView != nil {
 		v := m.answerView
+		start = min(start, len(v.parts))
 		for _, part := range v.parts[start:] {
-			part.text.Remove()
+			delete(m.compactionViews, part.row)
+			part.row.Remove()
 			if part.reasoning != nil {
-				part.reasoning.row.Remove()
 				delete(m.reasoningViews, part.reasoning.id)
 			}
 		}
 		clear(v.parts[start:])
 		v.parts = v.parts[:start]
+		// Drop groups created by the discarded attempt and reopen the last
+		// retained group if its separating text was rolled back.
+		for len(v.groups) > 1 && v.lastGroup().start >= start {
+			group := v.lastGroup()
+			group.row.Remove()
+			delete(m.toolGroups, group.id)
+			v.groups = v.groups[:len(v.groups)-1]
+		}
+		if group := v.lastGroup(); group != nil && group.closedAt >= start {
+			group.closedAt = -1
+		}
 		m.renderAnswer(chat)
 	}
 }
@@ -141,24 +178,28 @@ func (m *Mod) renderAnswer(chat *conversation) {
 	if chat != m.active || m.answerView == nil {
 		return
 	}
-	m.renderMessageParts(m.answerView, chat.Messages[chat.answer].Parts)
+	m.renderMessageParts(m.answerView, chat.Messages[chat.answer].Parts, chat.cancel != nil)
 }
 
 func (m *Mod) chatNotice(chat *conversation, text string) {
 	msg := message{Role: "system", Text: text}
 	chat.Messages = append(chat.Messages, msg)
 	if chat == m.active {
-		m.appendMessage(msg)
+		m.appendMessage(msg, len(chat.Messages)-1, false)
 	}
 }
 
 func (m *Mod) applyDone(result workerResult) {
 	chat := result.chat
+	if result.summary.Text != "" {
+		chat.summary = result.summary
+	}
 	chat.cancel()
 	chat.cancel = nil
 	chat.approval = nil
 	chat.retry = nil
 	entry := &chat.Messages[chat.answer]
+	entry.toolSummary = result.toolSummary
 	entry.finishReasoning()
 	if result.stopped && entry.plainText() == "" {
 		entry.Parts = append(entry.Parts, messagePart{kind: partText, text: m.tr("chat.stopped")})
@@ -209,7 +250,6 @@ func (m *Mod) addAttachment(name string, data []byte) {
 	file := attachment{Name: name, MIME: mime, Data: data, Image: image}
 	if image {
 		file.ThumbURL = thumbPrefix + id
-		m.images.request(id, data)
 	}
 	chat := m.pickChat
 	if chat == nil {
@@ -226,7 +266,7 @@ func (m *Mod) removeAttachment(url string) {
 	id := strings.TrimPrefix(url, thumbPrefix)
 	for i, file := range m.active.pending {
 		if file.ThumbURL == url {
-			m.active.pending = append(m.active.pending[:i], m.active.pending[i+1:]...)
+			m.active.pending = slices.Delete(m.active.pending, i, i+1)
 			break
 		}
 	}

@@ -48,7 +48,7 @@ func TestToolLabels(t *testing.T) {
 		{use, `{"uri":"plugin://notes/lookup?id=1"}`, "笔记插件 · lookup"},
 		{use, `{"uri":"mcp://天气服务/lookup?id=1"}`, "天气服务 · lookup"},
 		{use, `{"uri":"mcp://missing/lookup"}`, "MCP 调用"},
-		{use, `{"uri":"https://example.com/"}`, "HTTPS 请求"},
+		{use, `{"uri":"https://example.com/"}`, "网络请求"},
 		{use, `{"uri":"file://note.txt/?line=1-3"}`, "读取文件"},
 		{use, `{"uri":"skill://review"}`, "技能 · review"},
 		{tool{Builtin: "list", Name: "list"}, `{}`, "工具列表"},
@@ -316,7 +316,8 @@ func TestListThenCallAcrossModelRounds(t *testing.T) {
 	}))
 	defer server.Close()
 	mod := Mod{llm: newLLMClient(), results: make(chan workerResult, 16), settings: Settings{Plugins: []Plugin{{Enabled: true, Skills: map[string]string{"testing": "Use fixtures."}}}}}
-	mod.runCompletion(t.Context(), "key", &conversation{}, nil, "model", ProviderConfig{BaseURL: server.URL, Protocol: protocolOpenAI}, mod.toolRuntime())
+	provider := ProviderConfig{BaseURL: server.URL, Protocol: protocolOpenAI, Model: "model"}
+	mod.runCompletion(t.Context(), "key", completionContext{}, provider, compactionOptions{}, mod.toolRuntime(), mod.submit)
 	if requests != 3 {
 		t.Fatal("requests", requests)
 	}

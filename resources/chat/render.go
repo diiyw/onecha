@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -12,12 +13,13 @@ import (
 
 // view is one rendered message row with its DOM handles.
 type view struct {
-	row   module.HTMLNode
-	parts []partView
+	row    module.HTMLNode
+	parts  []partView
+	groups []*toolGroupView
 }
 
 type partView struct {
-	text      module.HTMLNode
+	row       module.HTMLNode
 	shownText string
 	reasoning *reasoningView
 	tool      *toolView
@@ -40,6 +42,15 @@ type toolView struct {
 	output   module.HTMLNode
 	expanded bool
 	activity toolActivity
+}
+
+type toolGroupView struct {
+	row                          module.HTMLNode
+	id                           string
+	start, closedAt              int // Part indices. An open group has closedAt == -1.
+	toggle, icon, label, content module.HTMLNode
+	expanded                     bool
+	phase                        toolCaption
 }
 
 func (m *Mod) template(id string) module.HTMLNode {
@@ -74,7 +85,7 @@ func (m *Mod) resizePrompt(value string) {
 }
 
 // appendMessage renders one message row and keeps its handles for streaming.
-func (m *Mod) appendMessage(msg message) *view {
+func (m *Mod) appendMessage(msg message, index int, live bool) *view {
 	m.node("empty").SetHidden(true)
 	row := m.template("tpl-message").Clone()
 	row.RemoveAttribute("id")
@@ -84,12 +95,19 @@ func (m *Mod) appendMessage(msg message) *view {
 	row.SetHidden(false)
 	row.SetAttribute("class", "message "+msg.Role)
 	v := &view{row: row}
-	m.renderMessageParts(v, msg.Parts)
+	var text module.HTMLNode
+	hasAnalysis := msg.Role == "assistant" && !msg.Resource
+	if hasAnalysis || slices.ContainsFunc(msg.Parts, func(p messagePart) bool {
+		return p.kind == partReasoning || p.kind == partTool
+	}) {
+		m.appendToolGroup(v, 0)
+	}
+	m.renderMessageParts(v, msg.Parts, live)
 	if strings.TrimSpace(msg.Text) != "" {
-		text := m.appendMessageText(row, msg.Role != "system")
+		text = m.appendMessageText(row, msg.Role != "system")
 		text.SetHidden(false)
 		if msg.Role == "system" {
-			text.SetText(msg.Text)
+			setMessageText(m.template("tpl-markdown"), text, msg.Text)
 		} else {
 			m.renderMarkdown(text, msg.Text)
 		}
@@ -98,6 +116,9 @@ func (m *Mod) appendMessage(msg message) *view {
 	files.SetHidden(len(msg.Files) == 0)
 	for _, file := range msg.Files {
 		m.renderFile(files, file)
+	}
+	if msg.Role == "user" {
+		m.appendMessageActions(row, text, index, msg)
 	}
 	return v
 }
@@ -113,25 +134,88 @@ func (m *Mod) appendMessageText(parent module.HTMLNode, markdown bool) module.HT
 }
 
 // Only the last rendered part can still receive text or a status update.
-func (m *Mod) renderMessageParts(v *view, parts []messagePart) {
-	if last := len(v.parts) - 1; last >= 0 {
-		m.renderPart(&v.parts[last], parts[last])
-	}
-	for _, part := range parts[len(v.parts):] {
-		var rendered partView
-		switch part.kind {
-		case partText:
-			rendered.text = m.appendMessageText(v.row, true)
-		case partReasoning:
-			if part.thinking || strings.TrimSpace(part.text) != "" {
-				rendered.reasoning = m.appendReasoning(v.row)
+func (m *Mod) renderMessageParts(v *view, parts []messagePart, live bool) {
+	group := v.lastGroup()
+	for i := max(0, len(v.parts)-1); i < len(parts); i++ {
+		part := parts[i]
+		if i == len(v.parts) {
+			var rendered partView
+			thought := part.kind == partReasoning && (part.thinking || strings.TrimSpace(part.text) != "")
+			if (thought || part.kind == partTool) && (group == nil || group.closedAt >= 0) {
+				group = m.appendToolGroup(v, i)
 			}
-		case partTool:
-			rendered.tool = m.appendToolActivity(v.row)
+			switch part.kind {
+			case partText:
+				rendered.row = m.appendMessageText(v.row, true)
+			case partReasoning:
+				if thought {
+					rendered.reasoning = m.appendReasoning(group.content)
+					rendered.row = rendered.reasoning.row
+				}
+			case partTool:
+				rendered.tool = m.appendToolActivity(group.content)
+				rendered.row = rendered.tool.row
+			case partCompaction:
+				rendered.row = m.template("tpl-compaction").Clone()
+				rendered.row.RemoveAttribute("id")
+				v.row.Append(rendered.row)
+				rendered.row.SetHidden(false)
+			}
+			v.parts = append(v.parts, rendered)
 		}
-		m.renderPart(&rendered, part)
-		v.parts = append(v.parts, rendered)
+		m.renderPart(&v.parts[i], part)
+		if group != nil && group.closedAt < 0 && part.kind == partText && strings.TrimSpace(part.text) != "" {
+			group.closedAt = i
+			m.updateToolGroup(group, parts[group.start:i], false)
+		}
 	}
+	if group != nil && group.closedAt < 0 {
+		m.updateToolGroup(group, parts[group.start:], live)
+	}
+}
+
+func (v *view) lastGroup() *toolGroupView {
+	if len(v.groups) == 0 {
+		return nil
+	}
+	return v.groups[len(v.groups)-1]
+}
+
+func (m *Mod) updateToolGroup(group *toolGroupView, parts []messagePart, live bool) {
+	group.phase = analysisPhase(parts, live)
+	if !live && !slices.ContainsFunc(parts, func(p messagePart) bool {
+		return p.kind == partTool || p.kind == partReasoning && strings.TrimSpace(p.text) != ""
+	}) {
+		group.toggle.SetAttribute("disabled", "")
+		group.toggle.RemoveAttribute("aria-expanded")
+		group.content.SetHidden(true)
+	} else {
+		group.toggle.RemoveAttribute("disabled")
+		group.toggle.SetAttribute("aria-expanded", strconv.FormatBool(group.expanded))
+		group.content.SetHidden(!group.expanded)
+	}
+	m.renderToolGroupStatus(group)
+}
+
+// The turn stays active between a tool result and the next model response.
+func analysisPhase(parts []messagePart, live bool) toolCaption {
+	if !live {
+		return toolCaption{}
+	}
+	if len(parts) > 0 {
+		last := parts[len(parts)-1]
+		if last.kind == partTool && (last.tool.Status == toolRunning || last.tool.Status == toolWaiting) {
+			caption := last.tool.caption()
+			if caption.Key == "tool.skillNamed" {
+				return toolCaption{Key: "tool.skill"}
+			}
+			if caption == (toolCaption{}) {
+				return toolCaption{Key: "tool.resource"}
+			}
+			return caption
+		}
+	}
+	return toolCaption{Key: "tool.group.thinking"}
 }
 
 func (m *Mod) renderPart(v *partView, part messagePart) {
@@ -139,8 +223,8 @@ func (m *Mod) renderPart(v *partView, part messagePart) {
 	case partText:
 		if v.shownText != part.text {
 			v.shownText = part.text
-			v.text.SetHidden(strings.TrimSpace(part.text) == "")
-			m.renderMarkdown(v.text, part.text)
+			v.row.SetHidden(strings.TrimSpace(part.text) == "")
+			m.renderMarkdown(v.row, part.text)
 		}
 	case partReasoning:
 		if v.reasoning == nil {
@@ -149,13 +233,26 @@ func (m *Mod) renderPart(v *partView, part messagePart) {
 		if !part.thinking && strings.TrimSpace(part.text) == "" {
 			v.reasoning.row.Remove()
 			delete(m.reasoningViews, v.reasoning.id)
-			v.reasoning = nil
+			*v = partView{}
 			return
 		}
 		m.renderReasoning(v.reasoning, part.text, part.thinking)
 	case partTool:
 		m.renderToolActivity(v.tool, part.tool)
+	case partCompaction:
+		if v.shownText != part.text {
+			v.shownText = part.text
+			status := compactionStatus(part.text)
+			m.compactionViews[v.row] = status
+			m.renderCompactionStatus(v.row, status)
+		}
 	}
+}
+
+func (m *Mod) renderCompactionStatus(row module.HTMLNode, status compactionStatus) {
+	m.child(row, "compaction-label").SetText(m.tr("compaction." + string(status)))
+	m.child(row, "compaction-spinner").SetHidden(status != compactionRunning)
+	m.child(row, "compaction-check").SetHidden(status != compactionDone)
 }
 
 func (m *Mod) appendReasoning(parent module.HTMLNode) *reasoningView {
@@ -216,13 +313,51 @@ func (m *Mod) appendToolActivity(parent module.HTMLNode) *toolView {
 	return tv
 }
 
+func (m *Mod) appendToolGroup(v *view, start int) *toolGroupView {
+	row := m.template("tpl-tool-group").Clone()
+	row.RemoveAttribute("id")
+	v.row.Append(row)
+	row.SetHidden(false)
+	id := "tool-group-toggle-" + strconv.Itoa(len(m.toolGroups))
+	group := &toolGroupView{
+		row: row, id: id, start: start, closedAt: -1,
+		toggle: m.child(row, "tool-group-toggle"), icon: m.child(row, "tool-group-icon"),
+		label: m.child(row, "tool-group-label"), content: m.child(row, "tool-group-content"),
+	}
+	group.toggle.SetAttribute("id", id)
+	group.content.SetAttribute("id", id+"-content")
+	group.toggle.SetAttribute("aria-controls", id+"-content")
+	m.toolGroups[id] = group
+	v.groups = append(v.groups, group)
+	return group
+}
+
+func (m *Mod) renderToolGroupStatus(group *toolGroupView) {
+	label := m.tr("tool.group.title")
+	accessibleLabel := m.tr("tool.group.done")
+	status, icon, class := toolComplete, "check-complete", "icon"
+	if group.phase != (toolCaption{}) {
+		label = m.tr("tool.group.active", group.phase.text(m.settings.Language))
+		accessibleLabel = label
+		status, icon, class = toolRunning, "loader-circle", "icon spinner"
+	}
+	group.toggle.SetAttribute("data-status", string(status))
+	group.label.SetText(label)
+	group.icon.SetAttribute("src", iconPrefix+icon)
+	group.icon.SetAttribute("class", class)
+	group.toggle.SetAttribute("aria-label", accessibleLabel)
+}
+
+func (activity toolActivity) caption() toolCaption {
+	if _, known := translations[activity.Caption.Key]; known {
+		return activity.Caption
+	}
+	return builtinToolCaption(activity.Name)
+}
+
 func (m *Mod) renderToolActivity(v *toolView, activity toolActivity) {
 	v.activity = activity
-	caption := activity.Caption
-	if _, known := translations[caption.Key]; !known {
-		caption = builtinToolCaption(activity.Name)
-	}
-	m.child(v.row, "tool-name").SetText(caption.text(m.settings.Language))
+	m.child(v.row, "tool-name").SetText(activity.caption().text(m.settings.Language))
 	v.row.SetAttribute("data-status", string(activity.Status))
 	m.child(v.row, "tool-status").SetText(m.tr(activity.Status.labelKey()))
 	m.child(v.row, "tool-spinner").SetHidden(activity.Status != toolRunning)
@@ -242,7 +377,7 @@ func (m *Mod) renderToolOutput(v *toolView) {
 				output = m.tr("tool.wait")
 			}
 		}
-		v.output.SetText(output)
+		setMessageText(m.template("tpl-markdown"), v.output, output)
 	}
 }
 
@@ -288,6 +423,7 @@ func (m *Mod) renderAttachments() {
 		chip.SetHidden(false)
 		thumb := m.child(chip, "chip-thumb")
 		if file.Image {
+			m.images.request(strings.TrimPrefix(file.ThumbURL, thumbPrefix), file.Data)
 			thumb.SetHidden(false)
 			thumb.SetAttribute("src", file.ThumbURL)
 		}

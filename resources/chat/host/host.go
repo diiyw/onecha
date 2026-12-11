@@ -26,6 +26,7 @@ const (
 	KindFilesDir
 	KindInstallUpdate
 	KindOpenUpdate
+	KindCopyText
 )
 
 var ErrUnavailable = errors.New("host: native bridge is unavailable")

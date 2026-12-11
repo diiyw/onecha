@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"time"
 )
@@ -25,12 +26,13 @@ type attachment struct {
 
 // message is one conversation turn.
 type message struct {
-	Role     string
-	Resource bool // A local command result in older chat histories.
-	Text     string
-	Parts    []messagePart
-	Files    []attachment
-	Error    string
+	Role        string
+	Resource    bool // A local command result in older chat histories.
+	Text        string
+	Parts       []messagePart
+	Files       []attachment
+	Error       string
+	toolSummary contextSummary
 }
 
 type messagePart struct {
@@ -41,9 +43,10 @@ type messagePart struct {
 }
 
 const (
-	partReasoning = "reasoning"
-	partTool      = "tool"
-	partText      = "text"
+	partReasoning  = "reasoning"
+	partTool       = "tool"
+	partText       = "text"
+	partCompaction = "compaction"
 )
 
 func (m message) plainText() string {
@@ -122,24 +125,54 @@ func newLLMClient() *llmClient {
 }
 
 type chatRequest struct {
-	Model           string        `json:"model"`
-	Messages        []chatMessage `json:"messages"`
-	Stream          bool          `json:"stream"`
-	ReasoningEffort string        `json:"reasoning_effort,omitempty"`
-	Tools           []chatTool    `json:"tools,omitempty"`
-	final           bool
+	Model           string             `json:"model"`
+	Messages        []chatMessage      `json:"messages"`
+	Stream          bool               `json:"stream"`
+	ReasoningEffort string             `json:"reasoning_effort,omitempty"`
+	Tools           []chatTool         `json:"tools,omitempty"`
+	MaxOutputTokens int                `json:"max_completion_tokens,omitempty"`
+	StreamOptions   *chatStreamOptions `json:"stream_options,omitempty"`
+	legacyMaxTokens bool
+}
+
+type chatStreamOptions struct {
+	IncludeUsage bool `json:"include_usage"`
+}
+
+type tokenUsage struct {
+	Input      int `json:"input_tokens"`
+	Output     int `json:"output_tokens"`
+	CacheRead  int `json:"cache_read_input_tokens"`
+	CacheWrite int `json:"cache_creation_input_tokens"`
+	Total      int `json:"total_tokens"`
+}
+
+func (u tokenUsage) count() int {
+	if u.Total > 0 {
+		return u.Total
+	}
+	if u.Input <= 0 && u.CacheRead <= 0 && u.CacheWrite <= 0 {
+		return 0
+	}
+	return u.Input + u.Output + u.CacheRead + u.CacheWrite
 }
 
 type chatMessage struct {
-	Role       string     `json:"role"`
-	Content    any        `json:"content"`
-	ToolCalls  []chatCall `json:"tool_calls,omitempty"`
-	ToolCallID string     `json:"tool_call_id,omitempty"`
-	Name       string     `json:"name,omitempty"`
-	toolError  bool
-	responses  []json.RawMessage
-	claude     []claudeBlock
-	gemini     []geminiPart
+	Role              string     `json:"role"`
+	Content           any        `json:"content"`
+	ToolCalls         []chatCall `json:"tool_calls,omitempty"`
+	ToolCallID        string     `json:"tool_call_id,omitempty"`
+	Name              string     `json:"name,omitempty"`
+	toolError         bool
+	responses         []json.RawMessage
+	claude            []claudeBlock
+	gemini            []geminiPart
+	outputCapped      bool
+	contextOverflow   bool
+	toolCallsStarted  bool
+	usageTokens       int
+	historyIndex      int
+	archivedAssistant *message
 }
 
 type chatPart struct {
@@ -193,6 +226,11 @@ type streamDelta struct {
 }
 
 type streamChunk struct {
+	Usage struct {
+		Prompt     int `json:"prompt_tokens"`
+		Completion int `json:"completion_tokens"`
+		Total      int `json:"total_tokens"`
+	} `json:"usage"`
 	Choices []struct {
 		Delta        streamDelta `json:"delta"`
 		FinishReason string      `json:"finish_reason"`
@@ -211,7 +249,7 @@ func buildMessages(history []message, prompts []string) []chatMessage {
 			out = append(out, chatMessage{Role: "system", Content: prompt})
 		}
 	}
-	for _, m := range history {
+	for i, m := range history {
 		if m.Role != "user" && m.Role != "assistant" {
 			continue
 		}
@@ -225,9 +263,11 @@ func buildMessages(history []message, prompts []string) []chatMessage {
 					continue
 				}
 			}
-			out = append(out, chatMessage{Role: "user", Content: "[指令结果]\n" + text})
+			out = append(out, chatMessage{Role: "user", Content: "[指令结果]\n" + text, historyIndex: i})
 		} else {
-			out = append(out, encodeMessage(m))
+			encoded := encodeMessage(m)
+			encoded.historyIndex = i
+			out = append(out, encoded)
 		}
 	}
 	return out
@@ -235,8 +275,14 @@ func buildMessages(history []message, prompts []string) []chatMessage {
 
 func encodeMessage(m message) chatMessage {
 	text := m.plainText()
+	encoded := chatMessage{Role: m.Role}
+	if m.Role == "assistant" {
+		text = assistantHistoryText(m, false)
+		encoded.archivedAssistant = &m
+	}
 	if len(m.Files) == 0 {
-		return chatMessage{Role: m.Role, Content: text}
+		encoded.Content = text
+		return encoded
 	}
 	parts := make([]chatPart, 0, len(m.Files)+1)
 	if text != "" {
@@ -251,7 +297,39 @@ func encodeMessage(m message) chatMessage {
 		}
 		parts = append(parts, chatPart{Type: "text", Text: "[" + file.Name + "]\n" + string(file.Data)})
 	}
-	return chatMessage{Role: m.Role, Content: parts}
+	encoded.Content = parts
+	return encoded
+}
+
+func assistantHistoryText(m message, forSummary bool) string {
+	if len(m.Parts) == 0 {
+		return m.Text
+	}
+	var text strings.Builder
+	toolIndex := 0
+	for _, part := range m.Parts {
+		switch part.kind {
+		case partText:
+			text.WriteString(part.text)
+		case partTool:
+			toolIndex++
+			if toolIndex <= m.toolSummary.Through {
+				text.Reset()
+				continue
+			}
+			if part.tool.Output != "" {
+				output := part.tool.Output
+				if forSummary {
+					output = compactionToolResult(output)
+				}
+				fmt.Fprintf(&text, "\n\n[Tool result: %s]\n%s\n\n", part.tool.Name, output)
+			}
+		}
+	}
+	if m.toolSummary.Text != "" {
+		return toolSummaryLabel + "\n" + m.toolSummary.Text + "\n\n" + text.String() + m.Text
+	}
+	return text.String() + m.Text
 }
 
 type inlineImage struct {
@@ -349,10 +427,17 @@ func (c *llmClient) stream(ctx context.Context, provider ProviderConfig, apiKey 
 	case protocolGemini:
 		payload = makeGeminiRequest(request)
 	default:
-		if request.final {
-			request.Tools = nil
+		if endpoint.Hostname() == "api.openai.com" {
+			request.StreamOptions = &chatStreamOptions{IncludeUsage: true}
 		}
 		payload = request
+		if request.legacyMaxTokens {
+			payload = struct {
+				chatRequest
+				MaxCompletionTokens int `json:"max_completion_tokens,omitempty"`
+				MaxTokens           int `json:"max_tokens"`
+			}{chatRequest: request, MaxTokens: request.MaxOutputTokens}
+		}
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -372,37 +457,65 @@ func (c *llmClient) stream(ctx context.Context, provider ProviderConfig, apiKey 
 	defer response.Body.Close()
 	if response.StatusCode/100 != 2 {
 		payload, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
-		return chatMessage{}, appError("error.apiResponse", response.StatusCode, strings.TrimSpace(string(payload)))
+		if provider.Protocol == protocolOpenAI && request.MaxOutputTokens > 0 && !request.legacyMaxTokens &&
+			(response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnprocessableEntity) && rejectsCompletionTokenField(string(payload)) {
+			response.Body.Close()
+			request.legacyMaxTokens = true
+			return c.stream(ctx, provider, apiKey, request, onDelta)
+		}
+		return chatMessage{contextOverflow: isContextOverflow(string(payload))}, appError("error.apiResponse", response.StatusCode, strings.TrimSpace(string(payload)))
 	}
 	reader := newSSEReader(response.Body)
+	var answer chatMessage
+	var content strings.Builder
+	delta := func(text, reasoning string) { content.WriteString(text); onDelta(text, reasoning) }
 	switch provider.Protocol {
 	case protocolOpenAIResponses:
-		return readResponsesStream(reader, onDelta)
+		answer, err = readResponsesStream(reader, delta)
 	case protocolClaude:
-		return readClaudeStream(reader, onDelta)
+		answer, err = readClaudeStream(reader, delta)
 	case protocolGemini:
-		return readGeminiStream(reader, onDelta)
+		answer, err = readGeminiStream(reader, delta)
 	default:
-		var content strings.Builder
-		calls, err := readOpenAIStream(reader, func(text, reasoning string) { content.WriteString(text); onDelta(text, reasoning) })
-		return chatMessage{Role: "assistant", Content: content.String(), ToolCalls: calls}, err
+		answer, err = readOpenAIStream(reader, delta)
 	}
+	answer.Content = content.String()
+	if err != nil && isContextOverflow(err.Error()) {
+		answer.contextOverflow = true
+	}
+	return answer, err
 }
 
-func readOpenAIStream(reader *sseReader, onDelta func(text, reasoning string)) ([]chatCall, error) {
+func isContextOverflow(message string) bool {
+	message = strings.ToLower(message)
+	return slices.ContainsFunc([]string{
+		"context_length_exceeded", "context_window_exceeded", "maximum context length", "maximum context window",
+		"context window exceeds", "exceeds the context window", "context window is exceeded", "prompt is too long",
+		"prompt too long", "input is too long", "input token count exceeds", "input token limit exceeded",
+	}, func(pattern string) bool { return strings.Contains(message, pattern) })
+}
+
+func rejectsCompletionTokenField(body string) bool {
+	body = strings.ToLower(body)
+	return strings.Contains(body, "max_completion_tokens") && slices.ContainsFunc(
+		[]string{"unknown", "unsupported", "not supported", "unrecognized", "unexpected", "extra_forbidden", "not permitted", "not allowed"},
+		func(message string) bool { return strings.Contains(body, message) },
+	)
+}
+
+func readOpenAIStream(reader *sseReader, onDelta func(text, reasoning string)) (chatMessage, error) {
 	var finishReason string
+	var usage int
 	var calls []chatCall
-	var pending []struct {
-		id, name, args string
-	}
+	pending := make(map[int]struct{ id, name, args string })
 	for {
 		data, ok, err := reader.next()
 		if err != nil {
-			return nil, err
+			return chatMessage{}, err
 		}
 		if !ok {
 			if len(pending) > 0 && finishReason == "" {
-				return nil, appError("error.toolStreamEnded")
+				return chatMessage{}, appError("error.toolStreamEnded")
 			}
 			break
 		}
@@ -413,8 +526,11 @@ func readOpenAIStream(reader *sseReader, onDelta func(text, reasoning string)) (
 		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
 			continue
 		}
+		if tokens := (tokenUsage{Input: chunk.Usage.Prompt, Output: chunk.Usage.Completion, Total: chunk.Usage.Total}).count(); tokens > 0 {
+			usage = tokens
+		}
 		if chunk.Error != nil {
-			return nil, fmt.Errorf("%s", chunk.Error.Message)
+			return chatMessage{}, fmt.Errorf("%s", chunk.Error.Message)
 		}
 		for _, choice := range chunk.Choices {
 			if choice.FinishReason != "" {
@@ -429,13 +545,10 @@ func readOpenAIStream(reader *sseReader, onDelta func(text, reasoning string)) (
 				onDelta(delta.Content, reasoning)
 			}
 			for _, call := range delta.ToolCalls {
-				if call.Index < 0 || call.Index > 1024 {
-					return nil, appError("error.openaiToolIndex", call.Index)
+				if call.Index < 0 {
+					return chatMessage{}, appError("error.openaiToolIndex", call.Index)
 				}
-				for len(pending) <= call.Index {
-					pending = append(pending, struct{ id, name, args string }{})
-				}
-				entry := &pending[call.Index]
+				entry := pending[call.Index]
 				if call.ID != "" {
 					entry.id = call.ID
 				}
@@ -443,14 +556,18 @@ func readOpenAIStream(reader *sseReader, onDelta func(text, reasoning string)) (
 					entry.name = call.Function.Name
 				}
 				entry.args += call.Function.Arguments
+				pending[call.Index] = entry
 			}
 		}
 	}
-	for _, entry := range pending {
+	answer := chatMessage{Role: "assistant", outputCapped: finishReason == "length", toolCallsStarted: len(pending) > 0, usageTokens: usage}
+	for index := range len(pending) {
+		entry := pending[index]
 		if finishReason == "length" || finishReason == "content_filter" || entry.id == "" || entry.name == "" || !json.Valid([]byte(entry.args)) {
-			return nil, appError("error.toolIncomplete")
+			return answer, appError("error.toolIncomplete")
 		}
 		calls = append(calls, newChatCall(entry.id, entry.name, entry.args))
 	}
-	return calls, nil
+	answer.ToolCalls = calls
+	return answer, nil
 }

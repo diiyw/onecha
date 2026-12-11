@@ -106,7 +106,7 @@ func TestProviderToolRoundTrip(t *testing.T) {
 			},
 			final: []string{`{"type":"response.output_text.delta","delta":"Sunny."}`, `{"type":"response.completed","response":{"status":"completed"}}`},
 			initial: []string{
-				`"model":"gpt-5-mini"`, `"input":[{"role":"system","content":"Give a short answer."}`, `"stream":true`, `"store":false`,
+				`"model":"gpt-5-mini"`, `"input":[{"role":"system","content":"Give a short answer."}`, `"stream":true`, `"store":false`, `"max_output_tokens":128000`,
 				`"type":"input_image","image_url":"data:image/png;base64,AQID","detail":"auto"`, `"reasoning":{"effort":"medium"}`,
 				`"tools":[{"type":"function","name":"weather__lookup","description":"Look up weather","parameters":{"type":"object"},"strict":false}]`,
 			},
@@ -130,7 +130,7 @@ func TestProviderToolRoundTrip(t *testing.T) {
 				`{"type":"message_stop"}`,
 			},
 			final:    []string{`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"Sunny."}}`, `{"type":"message_stop"}`},
-			initial:  []string{`"model":"claude-sonnet-4-6"`, `"stream":true`, `"max_tokens":8192`, `"output_config":{"effort":"medium"}`, `"system":[{"type":"text","text":"Give a short answer."}]`, `"type":"image","source":{"type":"base64","media_type":"image/png","data":"AQID"}`, `"input_schema":{"type":"object"}`},
+			initial:  []string{`"model":"claude-sonnet-4-6"`, `"stream":true`, `"max_tokens":128000`, `"output_config":{"effort":"medium"}`, `"system":[{"type":"text","text":"Give a short answer."}]`, `"type":"image","source":{"type":"base64","media_type":"image/png","data":"AQID"}`, `"input_schema":{"type":"object"}`},
 			followup: []string{`"type":"thinking","thinking":"thinking","signature":"signature"`, `"type":"text","text":"Checking. "`, `"type":"tool_use","id":"call_1","name":"weather__lookup","input":{"city":"Beijing"}`, `"type":"tool_result","tool_use_id":"call_1","content":"sunny"`},
 		},
 		{
@@ -140,7 +140,7 @@ func TestProviderToolRoundTrip(t *testing.T) {
 				`{"candidates":[{"content":{"parts":[{"text":"Checking. "},{"text":"","thoughtSignature":"text-signature"},{"thoughtSignature":"call-signature","functionCall":{"id":"call_1","name":"weather__lookup","args":{"city":"Beijing"}}}]},"finishReason":"STOP"}]}`,
 			},
 			final:    []string{`{"candidates":[{"content":{"parts":[{"text":"Sunny."}]},"finishReason":"STOP"}]}`},
-			initial:  []string{`"systemInstruction":{"parts":[{"text":"Give a short answer."}]}`, `"thinkingLevel":"MEDIUM"`, `"role":"user"`, `"inlineData":{"mimeType":"image/png","data":"AQID"}`, `"parametersJsonSchema":{"type":"object"}`},
+			initial:  []string{`"systemInstruction":{"parts":[{"text":"Give a short answer."}]}`, `"thinkingLevel":"MEDIUM"`, `"maxOutputTokens":65536`, `"role":"user"`, `"inlineData":{"mimeType":"image/png","data":"AQID"}`, `"parametersJsonSchema":{"type":"object"}`},
 			followup: []string{`"role":"model"`, `"text":"","thoughtSignature":"text-signature"`, `"thoughtSignature":"call-signature","functionCall":{"id":"call_1","name":"weather__lookup","args":{"city":"Beijing"}}`, `"functionResponse":{"id":"call_1","name":"weather__lookup","response":{"output":"sunny"}}`},
 		},
 	}
@@ -200,7 +200,7 @@ func TestProviderToolRoundTrip(t *testing.T) {
 			}))
 			defer server.Close()
 
-			provider := ProviderConfig{Protocol: tc.protocol, BaseURL: server.URL + "/proxy/", Effort: "medium"}
+			provider := ProviderConfig{Protocol: tc.protocol, BaseURL: server.URL + "/proxy/", Model: tc.model, Effort: "medium"}
 			if tc.protocol == protocolOpenAIResponses {
 				provider.BaseURL += "responses/?tenant=test"
 			}
@@ -209,7 +209,8 @@ func TestProviderToolRoundTrip(t *testing.T) {
 			}}}, []string{"Give a short answer."})
 			tools := map[string]tool{toolName: {Server: "weather", URL: server.URL + "/mcp", Name: "lookup", Description: "Look up weather", Schema: json.RawMessage(`{"type":"object"}`)}}
 			mod := Mod{llm: newLLMClient(), results: make(chan workerResult, 16), closed: make(chan struct{})}
-			mod.runCompletion(context.Background(), "test-key", &conversation{}, messages, tc.model, provider, &toolRuntime{tools: tools, clients: map[string]*mcpClient{}})
+			completion := completionContext{system: messages[:1], current: messages[1:]}
+			mod.runCompletion(context.Background(), "test-key", completion, provider, compactionOptions{}, &toolRuntime{tools: tools, clients: map[string]*mcpClient{}}, mod.submit)
 			close(mod.results)
 			var response, reasoning string
 			for result := range mod.results {
@@ -246,6 +247,81 @@ func TestProviderToolRoundTrip(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCompletionBeyondFormerToolLimits(t *testing.T) {
+	const toolRounds = 9
+	const batchSize = 1026
+	skill := strings.Repeat("x", 129<<10) + "\nEnd of skill."
+	requests := 0
+	client := &llmClient{http: &http.Client{Transport: retryTransport(func(req *http.Request) (*http.Response, error) {
+		var request chatRequest
+		if err := json.NewDecoder(req.Body).Decode(&request); err != nil {
+			t.Fatal(err)
+		}
+		round := requests
+		requests++
+		if len(request.Tools) == 0 {
+			t.Fatalf("request %d did not advertise tools", requests)
+		}
+		if round == 1 && (len(request.Messages) != 2 || request.Messages[1].Content != skill) {
+			t.Fatal("large tool result was not forwarded in full")
+		}
+		if round == 2 {
+			if len(request.Messages) != batchSize+3 {
+				t.Fatalf("received %d messages after %d tool calls", len(request.Messages), batchSize)
+			}
+			results := request.Messages[len(request.Messages)-batchSize:]
+			for index, result := range results {
+				if result.Role != "tool" || result.ToolCallID != fmt.Sprintf("call_1_%d", index) {
+					t.Fatalf("unexpected tool result at index %d: %s %s", index, result.Role, result.ToolCallID)
+				}
+			}
+		}
+
+		var stream strings.Builder
+		if round == toolRounds {
+			stream.WriteString(`data: {"choices":[{"delta":{"content":"finished"}}]}` + "\n\n")
+		} else {
+			name, args, count := "list", "{}", 1
+			switch round {
+			case 0:
+				name, args = "use", `{"uri":"skill://testing"}`
+			case 1:
+				count = batchSize
+			}
+			for index := count - 1; index >= 0; index-- {
+				fmt.Fprintf(&stream, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":%d,\"id\":\"call_%d_%d\",\"function\":{\"name\":%q,\"arguments\":%q}}]}}]}\n\n", index, round, index, name, args)
+			}
+		}
+		stream.WriteString("data: [DONE]\n\n")
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(stream.String()))}, nil
+	})}}
+	mod := Mod{
+		llm:      client,
+		results:  make(chan workerResult, 3*(batchSize+toolRounds)),
+		settings: Settings{Plugins: []Plugin{{Enabled: true, Skills: map[string]string{"testing": skill}}}},
+	}
+	provider := ProviderConfig{BaseURL: "https://model.test", Protocol: protocolOpenAI, Model: "model"}
+	mod.runCompletion(t.Context(), "test-key", completionContext{}, provider, compactionOptions{}, mod.toolRuntime(), mod.submit)
+	close(mod.results)
+
+	var reply string
+	var completedCalls int
+	for result := range mod.results {
+		if result.err != nil || result.stopped {
+			t.Fatalf("completion stopped: %v", result.err)
+		}
+		if result.kind == "tool-done" && result.toolStatus == toolComplete {
+			completedCalls++
+		}
+		if result.kind == "delta" {
+			reply += result.text
+		}
+	}
+	if requests != toolRounds+1 || completedCalls != batchSize+toolRounds-1 || reply != "finished" {
+		t.Fatalf("requests=%d, completed tools=%d, reply=%q", requests, completedCalls, reply)
 	}
 }
 

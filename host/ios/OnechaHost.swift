@@ -14,6 +14,7 @@ final class OnechaHost: NSObject, UIDocumentPickerDelegate {
 	private static let kindSecretSet: UInt64 = 4
 	private static let kindSecretDelete: UInt64 = 5
 	private static let kindOpenUpdate: UInt64 = 8
+	private static let kindCopyText: UInt64 = 9
 
 	private static let maxPickBytes = 16 * 1024 * 1024
 	private static let keychainService = "onecha.secrets"
@@ -66,6 +67,14 @@ final class OnechaHost: NSObject, UIDocumentPickerDelegate {
 			UIApplication.shared.open(url) { opened in
 				Self.complete(sequence, status: opened ? 0 : 1, text: opened ? "" : "Could not open the update URL")
 			}
+		case Self.kindCopyText:
+			guard let data = Data(base64Encoded: Self.commandText()),
+			      let text = String(data: data, encoding: .utf8) else {
+				Self.complete(sequence, status: 1, text: "Invalid clipboard text")
+				return
+			}
+			UIPasteboard.general.string = text
+			Self.complete(sequence, status: 0, text: "")
 		default:
 			Self.complete(sequence, status: 1, text: "unknown host command")
 		}

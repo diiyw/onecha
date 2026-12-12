@@ -1,8 +1,9 @@
-// Command build invokes the Onix packager for CI.
+// Command build invokes the Onix mobile packager.
 package main
 
 import (
 	"bytes"
+	"flag"
 	"fmt"
 	"log"
 	"os"
@@ -14,15 +15,17 @@ import (
 )
 
 func main() {
-	if len(os.Args) != 2 {
-		log.Fatal("usage: build <android|ios>")
+	modelsReady := flag.Bool("models-ready", false, "use the model catalog prepared for this build")
+	flag.Parse()
+	if flag.NArg() != 1 {
+		log.Fatal("usage: build [-models-ready] <android|ios>")
 	}
 	root, err := os.Getwd()
 	if err != nil {
 		log.Fatal(err)
 	}
 	options := editor.DefaultBuildOptions(root)
-	options.Platform = editor.BuildPlatform(os.Args[1])
+	options.Platform = editor.BuildPlatform(flag.Arg(0))
 	options.Mode = editor.BuildModeRelease
 	options.AppName = "Onecha"
 	options.JavaPackage = "dev.onix.onecha"
@@ -60,6 +63,13 @@ func main() {
 		}
 	default:
 		log.Fatalf("unsupported platform %q", options.Platform)
+	}
+	if !*modelsReady {
+		update := exec.Command("python3", "scripts/update_models.py", "--allow-stale")
+		update.Stdout, update.Stderr = os.Stdout, os.Stderr
+		if err := update.Run(); err != nil {
+			log.Fatalf("update model catalog: %v", err)
+		}
 	}
 	if _, err := editor.BuildProject(options); err != nil {
 		log.Fatal(err)

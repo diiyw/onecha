@@ -153,23 +153,27 @@ func (m *Mod) copyMessage(view *userMessageView) {
 	if strings.TrimSpace(value) == "" {
 		return
 	}
+	m.copyText(value, func(ok bool) { m.finishMessageCopy(view, ok) })
+}
+
+func (m *Mod) copyText(value string, done func(bool)) {
 	if host.Available() {
 		if m.hostPoll != 0 {
-			m.finishMessageCopy(view, false)
+			done(false)
 			return
 		}
 		// Carry exact UTF-8 across the native bridge's C string interface.
 		m.hostPoll = host.Issue(host.KindCopyText, base64.StdEncoding.EncodeToString([]byte(value)))
-		m.clipboardTarget = view
+		m.clipboardDone = done
 		return
 	}
 	if h := m.context.Host(); h != nil && h.SetClipboardText != nil {
 		h.SetClipboardText(value, func(ok bool) {
-			go m.submit(workerResult{kind: "clipboard", clipboard: view, copied: ok})
+			go m.submit(workerResult{kind: "clipboard", clipboard: done, copied: ok})
 		})
 		return
 	}
-	m.finishMessageCopy(view, false)
+	done(false)
 }
 
 func (m *Mod) finishMessageCopy(view *userMessageView, copied bool) {

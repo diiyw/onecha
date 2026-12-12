@@ -18,6 +18,10 @@ button { cursor: pointer; padding: 0; }
 .icon-action:focus-visible { outline: 2px solid #749aff; outline-offset: -2px; }
 
 /* ---- messages ---- */
+#app[data-chat-font-size="small"] .chat-font, #chat-font-small { font-size: 13px; }
+#chat-font-standard { font-size: 15px; }
+#app[data-chat-font-size="large"] .chat-font, #chat-font-large { font-size: 18px; }
+#app[data-chat-font-size="xl"] .chat-font, #chat-font-xl { font-size: 21px; }
 /* Bind retained message visuals to the scroll area before the first reply overflows. */
 #messages { flex: 1; min-height: 0; overflow-y: scroll; overflow-x: hidden; padding: 22px 16px 12px; scrollbar-width: thin; scrollbar-color: #343d50 transparent; }
 #empty { margin-top: 98px; text-align: center; color: #6f778b; font-size: 14px; line-height: 22px; }
@@ -28,21 +32,27 @@ button { cursor: pointer; padding: 0; }
 .message.user { align-items: flex-end; }
 .message.assistant { align-items: flex-start; }
 .message.system { align-items: center; }
-.message-text { max-width: 100%; min-width: 0; overflow-wrap: break-word; line-height: 23px; }
+.message-text { max-width: 100%; min-width: 0; overflow-wrap: break-word; line-height: calc(1em + 8px); }
 .emoji { width: 1em; height: 1em; vertical-align: middle; }
 .markdown .emoji-adjacent { white-space: pre-wrap; }
 .markdown pre .emoji-adjacent { white-space: pre; }
 .message.user { gap: 4px; }
 .message.user .message-text { max-width: 83%; padding: 10px 13px; border: 1px solid #3a518b; border-radius: 15px; background-color: #293d70; color: #f2f5ff; }
-.message.system .message-text { color: #a4aec3; font-size: 12px; line-height: 18px; white-space: pre-wrap; }
+.message.system .message-text { color: #a4aec3; font-size: .8em; line-height: 1.5; white-space: pre-wrap; }
 .message-actions { display: flex; align-items: center; gap: 3px; }
 .message-action { display: flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; }
 .message-action .icon { width: 15px; height: 15px; }
 .message-action:hover { background-color: #232b3c; }
 .message-action:focus-visible, .message-editor button:focus-visible { outline: 2px solid #749aff; outline-offset: -2px; }
 .message-copy-status, .message-edit-status { color: #aab6cb; font-size: 12px; }
+#selection-highlights { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+.selection-highlight, .selection-handle { position: absolute; pointer-events: none; z-index: 15; background-color: rgba(86, 146, 255, .38); }
+.selection-handle { width: 14px; height: 14px; border-radius: 7px; background-color: #679cff; z-index: 16; }
+#selection-menu { position: absolute; display: flex; align-items: center; width: 156px; height: 44px; z-index: 17; border-radius: 10px; background-color: #283247; box-shadow: 0 3px 12px rgba(0, 0, 0, .28); }
+#selection-menu button { flex: 1; height: 44px; border: 0; background: transparent; color: #f2f5ff; border-radius: 10px; }
+#selection-menu button:hover, #selection-menu button:focus-visible { background-color: #394965; }
 .message-editor { display: flex; flex-direction: column; gap: 7px; width: 100%; padding: 10px; border: 1px solid #354769; border-radius: 15px; background-color: #1b2537; }
-.message-editor textarea { width: 100%; min-height: 46px; padding: 0 2px; border: 0; background: transparent; resize: none; line-height: 22px; overflow-y: auto; }
+.message-editor textarea { width: 100%; min-height: 46px; padding: 0 2px; border: 0; background: transparent; resize: none; line-height: calc(1em + 8px); overflow-y: auto; }
 .message-editor-buttons { display: flex; justify-content: flex-end; gap: 6px; }
 .message-editor-buttons button { height: 32px; padding: 0 10px; border-radius: 8px; font-size: 13px; }
 .message-edit-cancel { border: 1px solid #46536c; background-color: #263247; }
@@ -58,7 +68,7 @@ button { cursor: pointer; padding: 0; }
 .disclosure-toggle .spinner { animation: disclosure-spin 1s linear infinite; }
 @keyframes disclosure-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .disclosure-toggle .spinner { animation: none; } }
-.reasoning-content { max-width: 100%; padding-bottom: 6px; color: #aab6cb; font-size: 13px; line-height: 20px; overflow-wrap: break-word; }
+.reasoning-content { max-width: 100%; padding-bottom: 6px; color: #aab6cb; font-size: calc(1em - 2px); line-height: calc(1em + 7px); overflow-wrap: break-word; }
 .tool-group, .tool-group-content { width: 100%; }
 .tool-group-content { padding-left: 14px; }
 .tool-group-toggle { color: #929bb1; font-size: 13px; }
@@ -88,8 +98,8 @@ button { cursor: pointer; padding: 0; }
   border-radius: 9px;
   background-color: #111721;
   color: #c0cce0;
-  font-size: 13px;
-  line-height: 20px;
+  font-size: calc(1em - 2px);
+  line-height: calc(1em + 7px);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -109,9 +119,9 @@ button { cursor: pointer; padding: 0; }
 .markdown hr { height: 1px; border: 0; background-color: #34415a; }
 .markdown code { padding: 1px 4px; border-radius: 4px; background-color: #0d1320; color: #bdd2ff; font-family: system-ui; font-size: .9em; }
 .markdown pre, .markdown .table-scroll { max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: #475775 transparent; border: 1px solid #303d52; border-radius: 8px; }
-.markdown pre { padding: 9px 10px; background-color: #0d1320; white-space: pre; line-height: 20px; }
+.markdown pre { padding: 9px 10px; background-color: #0d1320; white-space: pre; line-height: calc(1em + 5px); }
 .markdown pre code { padding: 0; background-color: transparent; }
-.markdown table { width: 100%; table-layout: fixed; border-spacing: 0; font-size: .9em; line-height: 19px; }
+.markdown table { width: 100%; table-layout: fixed; border-spacing: 0; font-size: .9em; line-height: 1.4; }
 .markdown th, .markdown td { padding: 6px 9px; border-bottom: 1px solid #303d52; border-right: 1px solid #303d52; text-align: left; vertical-align: top; }
 .markdown th { background-color: #202c42; color: #e8f0ff; }
 .markdown tbody tr:nth-child(even) { background-color: #1b2333; }
@@ -151,7 +161,7 @@ button { cursor: pointer; padding: 0; }
   border-radius: 0;
   background: transparent;
   resize: none;
-  line-height: 22px;
+  line-height: calc(1em + 8px);
   overflow-x: hidden;
   scrollbar-width: 7px;
   scrollbar-color: #56657b transparent;
@@ -172,6 +182,8 @@ button { cursor: pointer; padding: 0; }
 .picker-tool .icon { width: 16px; height: 16px; flex: none; }
 .picker-tool[aria-expanded="true"] { background-color: #232b3c; border-color: #303b51; }
 #model-trigger { flex: 0 1 auto; max-width: 196px; }
+#model-trigger .model-mark { width: 20px; height: 20px; }
+#model-trigger .provider-logo img { width: 16px; height: 16px; }
 .picker-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .picker-tool .picker-label { line-height: 18px; }
 #model-label, #effort-label, #model-list .picker-label {
@@ -203,15 +215,21 @@ button:disabled { opacity: .45; }
 /* ---- model picker ---- */
 #model-picker { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 22; }
 #model-scrim { z-index: 0; background-color: rgba(4, 6, 10, .65); }
-#model-dialog { position: relative; z-index: 1; display: flex; flex-direction: column; width: 100%; max-width: 390px; max-height: 100%; padding: 14px; border: 1px solid #2b3140; border-radius: 20px; background-color: #161a23; box-shadow: 0 14px 36px rgba(0, 0, 0, .48); }
+#model-dialog { position: relative; z-index: 1; display: flex; flex-direction: column; width: 100%; max-width: 440px; max-height: 100%; padding: 16px; border: 1px solid #303747; border-radius: 20px; background-color: #161a23; box-shadow: 0 14px 36px rgba(0, 0, 0, .48); }
 #model-head { display: flex; flex: none; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
-#model-title { margin: 0; font-size: 18px; }
+#model-title { margin: 0; font-size: 19px; font-weight: 600; }
 #model-close { color: #c5cbdb; font-size: 21px; }
 #model-search-box { display: flex; flex: none; align-items: center; gap: 9px; height: 40px; margin-bottom: 8px; padding: 0 11px; border: 1px solid #303749; border-radius: 11px; background-color: #11151d; }
 #model-search-box .icon { width: 16px; height: 16px; flex: none; }
 #model-search { flex: 1; width: 100%; min-width: 0; height: 100%; padding: 0; border: 0; background-color: transparent; }
 #model-results, #model-efforts { min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: #343d51 transparent; }
-#model-results { height: 252px; }
+#model-results { height: 344px; scrollbar-width: 4px; }
+#model-list { padding-right: 5px; }
+.model-group-heading { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 9px 6px; color: #c4cde0; font-size: 14px; font-weight: 600; line-height: 22px; }
+.model-mark { display: flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px; pointer-events: none; }
+.model-mark.provider-logo { background-color: #fff; border-radius: 6px; }
+.provider-logo img { width: 18px; height: 18px; }
+.model-group-rule { flex: 1; height: 1px; margin-left: 3px; background-color: #303747; }
 #model-empty { padding: 16px 10px; color: #aab2c6; font-size: 13px; }
 #effort-model { flex: none; margin: 0 0 8px; padding: 0 2px; color: #aab2c6; font-size: 13px; }
 .picker-option { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 42px; padding: 0 10px; border: 0; border-radius: 9px; background-color: transparent; text-align: left; }
@@ -219,6 +237,21 @@ button:disabled { opacity: .45; }
 .picker-option.selected { color: #b8cbff; background-color: #232b3c; }
 .picker-option .picker-label { line-height: 20px; }
 .picker-option .icon { width: 16px; height: 16px; flex: none; }
+.picker-copy { display: flex; flex: 1; min-width: 0; align-items: center; gap: 5px; }
+.model-channel { flex: none; max-width: 32%; color: #98a4bb; font-size: 12px; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#model-list .picker-option { height: 44px; gap: 6px; padding: 0 9px; }
+#model-list .picker-option.selected { background-color: #233455; color: #d5e3ff; }
+.model-capabilities { position: relative; display: flex; flex: none; gap: 4px; align-items: center; }
+.model-capability { display: flex; align-items: center; justify-content: center; flex: none; width: 20px; height: 20px; border-radius: 5px; }
+.model-capability img { width: 16px; height: 16px; pointer-events: none; }
+.capability-text { background-color: #253b56; }
+.capability-image { background-color: #1c403a; }
+.capability-pdf { background-color: #473625; }
+.capability-audio { background-color: #452e41; }
+.capability-video { background-color: #203e4a; }
+.capability-reasoning { background-color: #382e51; }
+.capability-tip { position: absolute; right: 0; bottom: 21px; padding: 3px 7px; border-radius: 5px; background-color: #39445a; color: #fff; font-size: 12px; line-height: 14px; white-space: nowrap; opacity: 0; pointer-events: none; z-index: 2; }
+.picker-option:hover .capability-tip { opacity: 1; transition: opacity .12s ease-out .4s; }
 
 /* ---- history drawer and settings sheet ---- */
 #panel { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 23; }
@@ -273,8 +306,7 @@ button:disabled { opacity: .45; }
 .history-open:focus-visible, .history-delete:focus-visible { outline: 2px solid #749aff; outline-offset: -2px; }
 #history-empty, #history-status { padding: 20px 6px; text-align: center; color: #929bb1; font-size: 13px; }
 #history-status { color: #ffacae; }
-#history-footer { display: flex; flex: none; align-items: center; gap: 8px; padding: 6px 10px 10px; border-top: 1px solid #232836; }
-#open-settings { flex: 1; height: 44px; }
+#history-footer { display: flex; flex: none; justify-content: space-between; align-items: center; padding: 6px 10px 10px; border-top: 1px solid #232836; }
 .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
 .field span { font-size: 12px; color: #79819a; }
 .field input { height: 38px; padding: 0 11px; border: 1px solid #272c3a; border-radius: 10px; background-color: #1a1e28; }
@@ -345,6 +377,7 @@ button:disabled { opacity: .45; }
 }
 .settings-tab .icon { width: 16px; height: 16px; flex: none; }
 .settings-tab > span { pointer-events: none; }
+#chat-font-options .settings-tab { min-width: 0; padding: 0 2px; line-height: 1.3; }
 .settings-tab:hover { background-color: #222836; }
 .settings-tab[aria-pressed="true"] {
   background-color: #293a59;
@@ -396,7 +429,8 @@ button:disabled { opacity: .45; }
 .switch-track { display: flex; align-items: center; width: 42px; height: 24px; padding: 2px; border: 1px solid #70798b; border-radius: 12px; background-color: #333a49; pointer-events: none; }
 .switch-thumb { display: block; flex: none; width: 18px; height: 18px; border-radius: 9px; background-color: #e9ecf3; }
 .provider-switch[aria-checked="true"] .switch-track { justify-content: flex-end; border-color: #5b8cff; background-color: #5b8cff; }
-#pick-model-custom { flex: none; width: 100%; margin-top: 8px; }
+#pick-model-custom { display: flex; align-items: center; justify-content: center; gap: 7px; flex: none; width: 100%; height: 42px; margin-top: 12px; border-color: #303749; }
+#pick-model-custom .icon { width: 16px; height: 16px; }
 .entry { display: flex; align-items: center; gap: 8px; padding: 9px 11px; margin-top: 8px; border: 1px solid #20242f; border-radius: 11px; background-color: #1a1e28; }
 .entry .info { flex: 1; overflow: hidden; }
 .entry .name { font-size: 13px; color: #e9ecf3; }
@@ -504,8 +538,15 @@ button:disabled { opacity: .45; }
 #app[data-theme="light"] .history-item, #app[data-theme="light"] .provider-model,
 #app[data-theme="light"] #history-footer, #app[data-theme="light"] .settings-form-footer { border-color: #d8e0eb; }
 #app[data-theme="light"] .history-item:last-child, #app[data-theme="light"] .history-item.current { border-bottom-color: transparent; }
-#app[data-theme="light"] .settings-divider { background-color: #d8e0eb; }
-#app[data-theme="light"] .history-group-heading { color: #334660; }
+#app[data-theme="light"] .settings-divider, #app[data-theme="light"] .model-group-rule { background-color: #d8e0eb; }
+#app[data-theme="light"] .history-group-heading, #app[data-theme="light"] .model-group-heading { color: #334660; }
+#app[data-theme="light"] .model-channel { color: #586a83; }
+#app[data-theme="light"] .capability-text { background-color: #dfedff; }
+#app[data-theme="light"] .capability-image { background-color: #dbf5eb; }
+#app[data-theme="light"] .capability-pdf { background-color: #ffeedb; }
+#app[data-theme="light"] .capability-audio { background-color: #ffe5f1; }
+#app[data-theme="light"] .capability-video { background-color: #d9f3fb; }
+#app[data-theme="light"] .capability-reasoning { background-color: #eee5ff; }
 
 #app[data-theme="light"] .tool:hover, #app[data-theme="light"] .menu-item:hover,
 #app[data-theme="light"] .picker-option:hover, #app[data-theme="light"] .picker-option:focus,
@@ -566,9 +607,16 @@ button:disabled { opacity: .45; }
       <div id="empty-instruction"></div>
       <div id="empty-hint" class="hint"></div>
     </div>
-    <div id="transcript"></div>
+    <div id="transcript" class="chat-font"></div>
   </div>
 
+  <div id="selection-highlights" hidden></div>
+  <div id="selection-start" class="selection-handle" hidden></div>
+  <div id="selection-end" class="selection-handle" hidden></div>
+  <div id="selection-menu" role="group" hidden>
+    <button id="selection-copy" type="button"></button>
+    <button id="selection-all" type="button"></button>
+  </div>
   <div id="composer">
     <div id="composer-box">
       <section id="tool-approval" class="composer-confirmation" aria-labelledby="tool-approval-title" hidden>
@@ -591,7 +639,7 @@ button:disabled { opacity: .45; }
         </div>
       </section>
       <div id="attachments"></div>
-      <textarea id="prompt" rows="1"></textarea>
+      <textarea id="prompt" class="chat-font" rows="1"></textarea>
       <div id="composer-tools">
         <div id="attach-anchor" class="composer-menu-anchor">
           <button id="attach" class="tool" type="button"><img class="icon" src="icon://paperclip" alt=""></button>
@@ -608,7 +656,8 @@ button:disabled { opacity: .45; }
           </div>
         </div>
         <button id="model-trigger" class="tool picker-tool" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="model-picker">
-          <img class="icon" src="icon://model" alt=""><span id="model-label" class="picker-label"></span>
+          <span id="model-trigger-mark" class="model-mark"><img id="model-trigger-icon" class="icon" src="icon://model" alt=""></span>
+          <span id="model-label" class="picker-label"></span>
           <span id="effort-label" class="picker-label" hidden></span>
         </button>
         <div class="spacer"></div>
@@ -626,7 +675,7 @@ button:disabled { opacity: .45; }
       <div id="model-head"><h2 id="model-title"></h2><button id="model-close" class="tool" type="button">×</button></div>
       <div id="model-search-box"><img class="icon" src="icon://search" alt=""><input id="model-search"></div>
       <div id="model-results"><div id="model-list"></div><div id="model-empty" hidden></div></div>
-      <button id="pick-model-custom" class="ghost" type="button"></button>
+      <button id="pick-model-custom" class="ghost" type="button"><img class="icon" src="icon://plus" alt=""><span id="pick-model-custom-label"></span></button>
       <p id="effort-model" class="picker-label" hidden></p>
       <div id="model-efforts" hidden></div>
     </div>
@@ -663,7 +712,7 @@ button:disabled { opacity: .45; }
           <div id="history-status" role="status" hidden></div>
         </div>
         <div id="history-footer">
-          <button id="open-settings" class="ghost" type="button"></button>
+          <button id="open-settings" class="icon-action" type="button"><img class="icon" src="icon://settings" alt=""></button>
           <button id="theme-toggle" class="icon-action" type="button"><img id="theme-icon" class="icon" src="icon://sun" alt=""></button>
         </div>
       </div>
@@ -719,6 +768,16 @@ button:disabled { opacity: .45; }
           <button id="back-chat-settings" class="drawer-icon-button" type="button"><img class="icon" src="icon://arrow-left" alt=""></button>
           <h2 id="chat-settings-heading"></h2>
         </div>
+        <section class="settings-form-section" aria-labelledby="chat-font-heading">
+          <h3 id="chat-font-heading"></h3>
+          <div id="chat-font-status" class="settings-form-status" role="status" hidden></div>
+          <div id="chat-font-options" class="settings-tabs" role="group" aria-labelledby="chat-font-heading">
+            <button id="chat-font-small" class="settings-tab" type="button"></button>
+            <button id="chat-font-standard" class="settings-tab" type="button"></button>
+            <button id="chat-font-large" class="settings-tab" type="button"></button>
+            <button id="chat-font-xl" class="settings-tab" type="button"></button>
+          </div>
+        </section>
         <section class="settings-form-section" aria-labelledby="model-context-heading">
           <h3 id="model-context-heading"></h3>
           <div id="model-context-status" class="settings-form-status" role="status" hidden></div>
@@ -878,9 +937,22 @@ button:disabled { opacity: .45; }
   </div>
 </div>
 
+<section id="tpl-model-group" hidden>
+  <h3 class="model-group-heading">
+    <span id="model-group-mark" class="model-mark"><img id="model-group-icon" class="icon" src="icon://model" alt=""></span>
+    <span id="model-group-name"></span><span class="model-group-rule"></span>
+  </h3>
+</section>
 <button id="tpl-picker-option" class="picker-option" type="button" hidden>
-  <span id="option-label" class="picker-label"></span><img id="option-check" class="icon" src="icon://check" alt="" hidden>
+  <span class="picker-copy"><span id="option-label" class="picker-label"></span><span id="option-channel" class="model-channel" hidden></span></span>
+  <img id="option-check" class="icon" src="icon://check" alt="" hidden>
 </button>
+<span id="tpl-model-capabilities" class="model-capabilities" aria-hidden="true" hidden>
+  <span id="capability-tip" class="capability-tip"></span>
+</span>
+<span id="tpl-model-capability" class="model-capability" hidden>
+  <img id="capability-icon" alt="">
+</span>
 <div id="tpl-history" class="history-item" hidden>
   <button id="history-open" class="history-open" type="button" aria-expanded="false" aria-keyshortcuts="Delete">
     <span class="history-copy">
@@ -895,6 +967,7 @@ button:disabled { opacity: .45; }
   <div id="msg-files" class="attached" hidden></div>
 </div>
 <div id="tpl-message-text" class="message-text" hidden></div>
+<div id="tpl-selection-highlight" class="selection-highlight" hidden></div>
 <div id="tpl-message-actions" class="message-actions" hidden>
   <span id="tpl-message-copy-status" class="message-copy-status" role="status" hidden></span>
   <button id="tpl-message-copy" class="message-action" type="button">
@@ -905,7 +978,7 @@ button:disabled { opacity: .45; }
   </button>
 </div>
 <div id="tpl-message-editor" class="message-editor" hidden>
-  <textarea id="tpl-message-edit-input" rows="2"></textarea>
+  <textarea id="tpl-message-edit-input" class="chat-font" rows="2"></textarea>
   <span id="tpl-message-edit-status" class="message-edit-status" role="status" hidden></span>
   <div class="message-editor-buttons">
     <button id="tpl-message-edit-cancel" class="message-edit-cancel" type="button"></button>

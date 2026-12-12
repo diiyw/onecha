@@ -17,7 +17,27 @@ env:
   ONECHA_TAG: ${{ inputs.version || github.ref_name }}
 
 jobs:
+  models:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Update model catalog and provider logos
+        run: make models
+      - uses: actions/upload-artifact@v6
+        with:
+          name: models
+          path: |
+            resources/chat/models.json
+            resources/chat/mod.json
+            resources/chat/logos/*.png
+            resources/chat/LICENSE.lobehub
+          if-no-files-found: error
+
   android:
+    needs: models
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -40,12 +60,16 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libgl1-mesa-dev libegl1-mesa-dev libgles2-mesa-dev libwayland-dev libxkbcommon-dev xorg-dev
+      - uses: actions/download-artifact@v7
+        with:
+          name: models
+          path: resources/chat
       - name: Set release version
         run: python3 .github/mobile/release.py stamp
       - name: Build APK
         run: |
           export ONECHA_ANDROID_NDK="$ANDROID_HOME/ndk/27.2.12479018"
-          go run -mod=mod ./.github/mobile android
+          go run -mod=mod ./.github/mobile -models-ready android
       - name: Sign APK
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -60,6 +84,7 @@ jobs:
           if-no-files-found: error
 
   ios:
+    needs: models
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -69,10 +94,14 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      - uses: actions/download-artifact@v7
+        with:
+          name: models
+          path: resources/chat
       - name: Build iOS runtime
         run: |
           python3 .github/mobile/release.py stamp
-          go run -mod=mod ./.github/mobile ios
+          go run -mod=mod ./.github/mobile -models-ready ios
       - name: Package IPA
         env:
           IOS_BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID }}

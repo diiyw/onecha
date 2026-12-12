@@ -18,7 +18,7 @@ func (m *Mod) applyResult(result workerResult) {
 			m.refreshImageProvider()
 		}
 	case "clipboard":
-		m.finishMessageCopy(result.clipboard, result.copied)
+		result.clipboard(result.copied)
 	case "update-check":
 		m.finishUpdateCheck(result.update, result.err)
 	case "update-open":

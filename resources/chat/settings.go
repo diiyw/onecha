@@ -79,6 +79,7 @@ type Settings struct {
 	FileRoots     []string          `json:"fileRoots,omitempty"`
 	SkillRoots    []string          `json:"skillRoots,omitempty"`
 	Language      uiLanguage        `json:"language,omitempty"`
+	ChatFontSize  string            `json:"chatFontSize,omitempty"`
 	LightTheme    bool              `json:"lightTheme,omitempty"`
 	AllowAllTools bool              `json:"allowAllTools,omitempty"`
 }

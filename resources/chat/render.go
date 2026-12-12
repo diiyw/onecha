@@ -108,6 +108,7 @@ func (m *Mod) appendMessage(msg message, index int, live bool) *view {
 		text.SetHidden(false)
 		if msg.Role == "system" {
 			setMessageText(m.template("tpl-markdown"), text, msg.Text)
+			m.messageText[text] = msg.Text
 		} else {
 			m.renderMarkdown(text, msg.Text)
 		}
@@ -231,6 +232,7 @@ func (m *Mod) renderPart(v *partView, part messagePart) {
 			return
 		}
 		if !part.thinking && strings.TrimSpace(part.text) == "" {
+			delete(m.messageText, v.reasoning.content)
 			v.reasoning.row.Remove()
 			delete(m.reasoningViews, v.reasoning.id)
 			*v = partView{}
@@ -378,6 +380,7 @@ func (m *Mod) renderToolOutput(v *toolView) {
 			}
 		}
 		setMessageText(m.template("tpl-markdown"), v.output, output)
+		m.messageText[v.output] = output
 	}
 }
 
@@ -436,6 +439,7 @@ func (m *Mod) renderAttachments() {
 
 // renderSettings redraws the model labels and settings lists.
 func (m *Mod) renderSettings() {
+	m.renderChatFontSize()
 	m.renderPickerLabels()
 	m.renderProviders()
 	m.renderPlugins()
@@ -493,6 +497,23 @@ func (m *Mod) renderPlugins() {
 		refresh.SetText(m.tr("plugins.refresh"))
 		refresh.SetAttribute("aria-label", m.tr("plugins.refreshNamed", plugin.Name))
 		refresh.SetHidden(!hasServers || state.cancel != nil)
+	}
+}
+
+func (m *Mod) listScroll(id string) *scene.UIScroll {
+	content := m.context.Content()
+	if scroller, ok := content.HTMLNode(content.Root(), id); ok {
+		if area, ok := scroller.ScrollContainer(); ok {
+			return content.Mut[scene.UIScroll](area)
+		}
+	}
+	return nil
+}
+
+func (m *Mod) resetListScroll(id string) {
+	if scroll := m.listScroll(id); scroll != nil {
+		scroll.Position[1] = 0
+		scroll.Momentum = mgl32.Vec2{}
 	}
 }
 

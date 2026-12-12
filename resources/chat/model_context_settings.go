@@ -7,9 +7,45 @@ import (
 	"strings"
 )
 
+var chatFontSizes = []string{"small", "standard", "large", "xl"}
+
+func (m *Mod) renderChatFontSize() {
+	size := m.settings.ChatFontSize
+	if !slices.Contains(chatFontSizes, size) {
+		size = "standard"
+	}
+	m.node("app").SetAttribute("data-chat-font-size", size)
+	for _, option := range chatFontSizes {
+		m.node("chat-font-"+option).SetAttribute("aria-pressed", strconv.FormatBool(option == size))
+	}
+}
+
+func (m *Mod) setChatFontSize(size string) {
+	if m.loadingDir || !slices.Contains(chatFontSizes, size) {
+		return
+	}
+	status := m.node("chat-font-status")
+	status.SetHidden(true)
+	settings := m.settings
+	settings.ChatFontSize = size
+	if err := m.store.save(settings); err != nil {
+		status.SetText(m.tr("save.failed", err))
+		status.SetHidden(false)
+		return
+	}
+	m.settings = settings
+	m.scrollTranscript = m.scrollTranscript || m.transcriptAtBottom()
+	m.renderChatFontSize()
+	// Sync the textarea's new font and wrap width before measuring the draft.
+	if m.active.draft != "" && m.context.Content().SyncUI() == nil {
+		m.resizePrompt(m.active.draft)
+	}
+}
+
 func (m *Mod) openChatSettings() {
 	channel := m.settings.activeProvider()
 	m.setDrawerPage(drawerChatSettings)
+	m.node("chat-font-status").SetHidden(true)
 	m.node("model-context-form").SetHidden(channel.ID == "")
 	status := m.node("model-context-status")
 	status.SetHidden(channel.ID != "")

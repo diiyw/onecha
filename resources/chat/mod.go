@@ -42,7 +42,7 @@ type workerResult struct {
 	summary      contextSummary
 	toolSummary  contextSummary
 	compaction   compactionStatus
-	clipboard    *userMessageView
+	clipboard    func(bool)
 	copied       bool
 }
 
@@ -58,7 +58,7 @@ type Mod struct {
 	results          chan workerResult
 	wake             func()
 	hostPoll         uint64
-	clipboardTarget  *userMessageView
+	clipboardDone    func(bool)
 	closed           chan struct{}
 	loadingDir       bool
 	pickChat         *conversation
@@ -73,6 +73,9 @@ type Mod struct {
 	compactionViews  map[module.HTMLNode]compactionStatus
 	userMessageViews map[int]*userMessageView
 	messageEditor    *messageEditor
+	messageText      map[module.HTMLNode]string
+	selection        *messageSelection
+	selectionPress   *selectionPress
 	scrollTranscript bool
 	values           map[string]string
 	secrets          map[string]string
@@ -125,6 +128,7 @@ func (m *Mod) Install(c *module.Context) error {
 	m.toolGroups = make(map[string]*toolGroupView)
 	m.compactionViews = make(map[module.HTMLNode]compactionStatus)
 	m.userMessageViews = make(map[int]*userMessageView)
+	m.messageText = make(map[module.HTMLNode]string)
 	m.closed = make(chan struct{})
 	m.values = make(map[string]string)
 	m.secrets = make(map[string]string)
@@ -157,10 +161,16 @@ func (m *Mod) Install(c *module.Context) error {
 }
 
 func (m *Mod) Destroy(*module.Context) error {
+	m.clearSelection()
 	close(m.closed)
 	m.images.clearThumbnails()
 	for _, texture := range m.images.emoji {
 		texture.Dispose()
+	}
+	for _, texture := range m.images.logos {
+		if texture != nil {
+			texture.Dispose()
+		}
 	}
 	if m.providerDraft.cancel != nil {
 		m.providerDraft.cancel()
@@ -191,6 +201,7 @@ func (m *Mod) Update(*module.Context, module.Tick) error {
 	}
 	m.drainResults()
 	m.pollHost()
+	m.updateSelection()
 	return m.syncTranscriptScroll()
 }
 
@@ -266,9 +277,9 @@ func (m *Mod) pollHost() {
 	} else if request := m.hostSecret; request != nil {
 		m.hostSecret = nil
 		m.applySecretResult(*request, result)
-	} else if target := m.clipboardTarget; target != nil {
-		m.clipboardTarget = nil
-		m.finishMessageCopy(target, result.Err == nil)
+	} else if done := m.clipboardDone; done != nil {
+		m.clipboardDone = nil
+		done(result.Err == nil)
 	} else {
 		m.applyHostResult(result)
 		m.pickChat = nil
@@ -329,6 +340,9 @@ func (m *Mod) handle(event module.Input) {
 		}
 	}
 	if event.HTMLKind != "" {
+		return
+	}
+	if m.handleSelection(event) {
 		return
 	}
 	if m.drawerPage == drawerHistory && m.handleHistoryInput(event) {
@@ -501,6 +515,17 @@ func (m *Mod) setDrawerOffset(offset float32) {
 }
 
 func (m *Mod) onClick(id string) {
+	if m.selection != nil {
+		switch id {
+		case "selection-copy":
+			m.copySelection()
+			return
+		case "selection-all":
+			m.selectAll()
+			return
+		}
+		m.clearSelection()
+	}
 	if m.historySwipe.suppressClick(id) || m.providerSwipe.suppressClick(id) {
 		return
 	}
@@ -655,6 +680,8 @@ func (m *Mod) onClick(id string) {
 			group.expanded = !group.expanded
 			group.toggle.SetAttribute("aria-expanded", strconv.FormatBool(group.expanded))
 			group.content.SetHidden(!group.expanded)
+		} else if size, ok := strings.CutPrefix(id, "chat-font-"); ok && m.drawerPage == drawerChatSettings {
+			m.setChatFontSize(size)
 		} else if model, ok := strings.CutPrefix(id, "pick-model-"); ok && m.picker == pickerModels {
 			m.chooseModel(model)
 		} else if effort, ok := strings.CutPrefix(id, "model-effort-"); ok && m.picker == pickerModelEffort {

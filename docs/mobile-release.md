@@ -4,6 +4,16 @@
 
 发布正式版时，在含有工作流的提交上创建并推送 `vMAJOR.MINOR.PATCH` 标签。版本号应高于当前 Release，主版本最多 4 位，次版本和补丁版本各最多 2 位。工作流在所有产物就绪后发布到 GitHub Releases。首个版本提供完整包，后续版本为上一份 Release 中同类的完整包生成差异包，并校验还原结果。
 
+## 模型目录
+
+在项目根目录执行 `make models`，可用 Python 3 从 [Models.dev](https://models.dev/models.json?type=all) 更新 `resources/chat/models.json`。例如，`openai/gpt-5` 会保存为 `provider: openai` 和 `id: gpt-5`。
+
+本地执行 `make build`（桌面端）、`go run -mod=mod ./.github/mobile android` 或 `go run -mod=mod ./.github/mobile ios` 时，构建前会自动同步。下载失败时会提示并使用已有目录。直接执行 `go build` 会嵌入磁盘上的目录。
+
+同一步骤按 `provider` 从 [LobeHub 官方 PNG 包](https://github.com/lobehub/lobe-icons) 匹配 Logo，依次选用彩色图标、彩色品牌标识和标准图标，跳过没有对应图标的厂商。图片保存到 `resources/chat/logos/<provider>.png`，以 `provider_<provider>` 注册到聊天模块的 `mod.json`。构建会校验并复用 `dist/lobehub-icons.tgz` 缓存。
+
+GitHub Actions 手动构建和标签发布都先同步一次，Android 和 iOS 共用该次生成的模型目录、Logo 和资源清单。同步失败会停止工作流。
+
 ## Android 签名
 
 在仓库的 Actions Secrets 中设置以下值。所有正式版本应继续使用同一个签名证书，以便 Android 覆盖安装并保留应用数据。

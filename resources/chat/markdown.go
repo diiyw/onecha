@@ -23,6 +23,7 @@ var chatMarkdown = goldmark.New(
 // Render through the retained surface so Markdown participates in the same
 // layout and scroll container as attachments and the rest of the transcript.
 func (m *Mod) renderMarkdown(target module.HTMLNode, source string) {
+	m.messageText[target] = source
 	templates := m.template("tpl-markdown")
 	var markup bytes.Buffer
 	if err := chatMarkdown.Convert([]byte(source), &markup); err != nil {
@@ -36,18 +37,25 @@ func (m *Mod) renderMarkdown(target module.HTMLNode, source string) {
 	}
 	body := m.template("md-body").Clone()
 	body.RemoveAttribute("id")
-	appendMarkdownChildren(templates, body, root.Children[0])
+	var plain strings.Builder
+	appendMarkdownChildren(templates, body, root.Children[0], &plain)
 	target.Clear()
 	if !target.Append(body) {
 		setMessageText(templates, target, source)
-	}
-}
-
-func appendMarkdownChildren(templates, parent module.HTMLNode, source *uinode.Node) {
-	if len(source.Children) == 1 && source.Children[0].Type == uinode.TextNode {
-		setMessageText(templates, parent, source.Children[0].Data)
 		return
 	}
+	m.messageText[target] = strings.TrimRight(plain.String(), "\n\t")
+}
+
+func appendMarkdownChildren(templates, parent module.HTMLNode, source *uinode.Node, plain *strings.Builder) {
+	if len(source.Children) == 1 && source.Children[0].Type == uinode.TextNode {
+		setMessageText(templates, parent, source.Children[0].Data)
+		plain.WriteString(source.Children[0].Data)
+		return
+	}
+	ordinal, _ := strconv.Atoi(source.AttrValue("start"))
+	ordinal = max(1, ordinal)
+	firstCell := true
 	for _, child := range source.Children {
 		var tag, label string
 		switch child.Type {
@@ -88,8 +96,19 @@ func appendMarkdownChildren(templates, parent module.HTMLNode, source *uinode.No
 				node.SetAttribute("start", strconv.Itoa(start))
 			}
 		case "td", "th":
+			if !firstCell {
+				plain.WriteByte('\t')
+			}
+			firstCell = false
 			if alignment := child.AttrValue("style"); alignment == "text-align:left" || alignment == "text-align:center" || alignment == "text-align:right" {
 				node.SetAttribute("style", alignment)
+			}
+		case "li":
+			if source.Data == "ol" {
+				plain.WriteString(strconv.Itoa(ordinal) + ". ")
+				ordinal++
+			} else {
+				plain.WriteString("• ")
 			}
 		case "span":
 			if child.Data == "input" && child.Type == uinode.ElementNode {
@@ -107,8 +126,17 @@ func appendMarkdownChildren(templates, parent module.HTMLNode, source *uinode.No
 		}
 		if tag == "span" {
 			setMessageText(templates, node, label)
+			plain.WriteString(label)
 		} else {
-			appendMarkdownChildren(templates, node, child)
+			appendMarkdownChildren(templates, node, child, plain)
+		}
+		switch tag {
+		case "br", "li", "tr", "hr":
+			plain.WriteByte('\n')
+		case "p", "h1", "h2", "h3", "h4", "h5", "h6":
+			plain.WriteString("\n\n")
+		case "pre":
+			plain.WriteByte('\n')
 		}
 	}
 }

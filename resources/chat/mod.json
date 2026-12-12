@@ -3,8 +3,214 @@
   "behavior": "Mod",
   "space": "ui",
   "components": {
-    "html": {"resource": "page"},
-    "input": {"pointer": true, "keyboard": true}
+    "html": {
+      "resource": "page"
+    },
+    "input": {
+      "pointer": true,
+      "keyboard": true
+    }
   },
-  "resources": {"page": {"kind": "html", "path": "chat.html"}}
+  "resources": {
+    "page": {
+      "kind": "html",
+      "path": "chat.html"
+    },
+    "lobehub_license": {
+      "kind": "data",
+      "path": "LICENSE.lobehub"
+    },
+    "provider_ai21": {
+      "kind": "image",
+      "path": "logos/ai21.png"
+    },
+    "provider_aion-labs": {
+      "kind": "image",
+      "path": "logos/aion-labs.png"
+    },
+    "provider_aleph-alpha": {
+      "kind": "image",
+      "path": "logos/aleph-alpha.png"
+    },
+    "provider_alibaba": {
+      "kind": "image",
+      "path": "logos/alibaba.png"
+    },
+    "provider_allenai": {
+      "kind": "image",
+      "path": "logos/allenai.png"
+    },
+    "provider_amazon": {
+      "kind": "image",
+      "path": "logos/amazon.png"
+    },
+    "provider_anthropic": {
+      "kind": "image",
+      "path": "logos/anthropic.png"
+    },
+    "provider_arcee-ai": {
+      "kind": "image",
+      "path": "logos/arcee-ai.png"
+    },
+    "provider_baai": {
+      "kind": "image",
+      "path": "logos/baai.png"
+    },
+    "provider_baichuan": {
+      "kind": "image",
+      "path": "logos/baichuan.png"
+    },
+    "provider_baidu": {
+      "kind": "image",
+      "path": "logos/baidu.png"
+    },
+    "provider_black-forest-labs": {
+      "kind": "image",
+      "path": "logos/black-forest-labs.png"
+    },
+    "provider_bytedance-seed": {
+      "kind": "image",
+      "path": "logos/bytedance-seed.png"
+    },
+    "provider_cloudflare": {
+      "kind": "image",
+      "path": "logos/cloudflare.png"
+    },
+    "provider_cohere": {
+      "kind": "image",
+      "path": "logos/cohere.png"
+    },
+    "provider_deepseek": {
+      "kind": "image",
+      "path": "logos/deepseek.png"
+    },
+    "provider_essentialai": {
+      "kind": "image",
+      "path": "logos/essentialai.png"
+    },
+    "provider_fireworks": {
+      "kind": "image",
+      "path": "logos/fireworks.png"
+    },
+    "provider_google": {
+      "kind": "image",
+      "path": "logos/google.png"
+    },
+    "provider_huawei": {
+      "kind": "image",
+      "path": "logos/huawei.png"
+    },
+    "provider_ibm": {
+      "kind": "image",
+      "path": "logos/ibm.png"
+    },
+    "provider_inception": {
+      "kind": "image",
+      "path": "logos/inception.png"
+    },
+    "provider_inclusionai": {
+      "kind": "image",
+      "path": "logos/inclusionai.png"
+    },
+    "provider_liquid": {
+      "kind": "image",
+      "path": "logos/liquid.png"
+    },
+    "provider_meituan": {
+      "kind": "image",
+      "path": "logos/meituan.png"
+    },
+    "provider_meta": {
+      "kind": "image",
+      "path": "logos/meta.png"
+    },
+    "provider_microsoft": {
+      "kind": "image",
+      "path": "logos/microsoft.png"
+    },
+    "provider_minimax": {
+      "kind": "image",
+      "path": "logos/minimax.png"
+    },
+    "provider_mistral": {
+      "kind": "image",
+      "path": "logos/mistral.png"
+    },
+    "provider_moonshotai": {
+      "kind": "image",
+      "path": "logos/moonshotai.png"
+    },
+    "provider_morph": {
+      "kind": "image",
+      "path": "logos/morph.png"
+    },
+    "provider_nousresearch": {
+      "kind": "image",
+      "path": "logos/nousresearch.png"
+    },
+    "provider_nvidia": {
+      "kind": "image",
+      "path": "logos/nvidia.png"
+    },
+    "provider_openai": {
+      "kind": "image",
+      "path": "logos/openai.png"
+    },
+    "provider_perceptron": {
+      "kind": "image",
+      "path": "logos/perceptron.png"
+    },
+    "provider_perplexity": {
+      "kind": "image",
+      "path": "logos/perplexity.png"
+    },
+    "provider_poolside": {
+      "kind": "image",
+      "path": "logos/poolside.png"
+    },
+    "provider_reflection": {
+      "kind": "image",
+      "path": "logos/reflection.png"
+    },
+    "provider_rekaai": {
+      "kind": "image",
+      "path": "logos/rekaai.png"
+    },
+    "provider_relace": {
+      "kind": "image",
+      "path": "logos/relace.png"
+    },
+    "provider_sakana": {
+      "kind": "image",
+      "path": "logos/sakana.png"
+    },
+    "provider_stepfun": {
+      "kind": "image",
+      "path": "logos/stepfun.png"
+    },
+    "provider_tencent": {
+      "kind": "image",
+      "path": "logos/tencent.png"
+    },
+    "provider_typesafe": {
+      "kind": "image",
+      "path": "logos/typesafe.png"
+    },
+    "provider_upstage": {
+      "kind": "image",
+      "path": "logos/upstage.png"
+    },
+    "provider_xai": {
+      "kind": "image",
+      "path": "logos/xai.png"
+    },
+    "provider_xiaomi": {
+      "kind": "image",
+      "path": "logos/xiaomi.png"
+    },
+    "provider_zhipuai": {
+      "kind": "image",
+      "path": "logos/zhipuai.png"
+    }
+  }
 }

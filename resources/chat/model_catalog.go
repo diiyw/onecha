@@ -3,6 +3,7 @@ package chat
 import (
 	_ "embed"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -16,12 +17,21 @@ type modelLimits struct {
 	Output  int `json:"output"`
 }
 
-var modelCatalog = sync.OnceValue(func() map[string]struct{ Limit modelLimits } {
-	var models map[string]struct{ Limit modelLimits }
+type catalogModel struct {
+	Provider   string      `json:"provider"`
+	Limit      modelLimits `json:"limit"`
+	Modalities struct {
+		Input []string `json:"input"`
+	} `json:"modalities"`
+	Reasoning bool `json:"reasoning"`
+}
+
+var modelCatalog = sync.OnceValue(func() map[string]catalogModel {
+	var models map[string]catalogModel
 	if err := json.Unmarshal(catalogJSON, &models); err != nil {
 		panic(err)
 	}
-	byID := make(map[string]struct{ Limit modelLimits }, len(models))
+	byID := make(map[string]catalogModel, len(models))
 	for id, model := range models {
 		byID[strings.ToLower(id)] = model
 	}
@@ -34,6 +44,94 @@ func catalogLimits(model string) modelLimits {
 		model = model[i+1:]
 	}
 	return modelCatalog()[strings.ToLower(model)].Limit
+}
+
+// Providers sometimes omit separators (hy4flash) or add routing prefixes
+// (cn:deepseek-v4.1-flash). Keep these aliases local to the picker.
+var pickerSeparators = strings.NewReplacer("-", "", "_", "")
+
+type pickerFamily struct {
+	name     string
+	provider string
+}
+
+type pickerModel struct {
+	family       pickerFamily
+	capabilities []string
+}
+
+var pickerCatalog = sync.OnceValue(func() map[string]pickerModel {
+	models := make(map[string]pickerModel, len(modelCatalog()))
+	counts := make(map[pickerFamily]int)
+	for id, model := range modelCatalog() {
+		family := pickerFamily{catalogFamily(id), model.Provider}
+		entry := pickerModel{family: family}
+		for _, input := range []string{"text", "image", "pdf", "audio", "video"} {
+			if slices.Contains(model.Modalities.Input, input) {
+				entry.capabilities = append(entry.capabilities, input)
+			}
+		}
+		if model.Reasoning {
+			entry.capabilities = append(entry.capabilities, "reasoning")
+		}
+		models[pickerSeparators.Replace(id)] = entry
+		counts[family]++
+	}
+	// For family-only aliases, prefer the most common catalog provider.
+	for family, count := range counts {
+		key := strings.ToLower(family.name)
+		current := models[key]
+		if _, exact := modelCatalog()[key]; exact {
+			continue
+		}
+		if count > counts[current.family] || (count == counts[current.family] && family.provider < current.family.provider) {
+			models[key] = pickerModel{family: family}
+		}
+	}
+	return models
+})
+
+func lookupPickerModel(model string) pickerModel {
+	id := strings.ToLower(strings.TrimSpace(model))
+	id = strings.TrimSuffix(id, ":free")
+	id = id[strings.LastIndexAny(id, "/:")+1:]
+	id = strings.TrimSuffix(id, "-free")
+	models := pickerCatalog()
+	if entry, ok := models[pickerSeparators.Replace(id)]; ok {
+		return entry
+	}
+	base := strings.TrimSuffix(strings.TrimSuffix(id, "-sg"), "std")
+	if base != id {
+		if entry, ok := models[pickerSeparators.Replace(base)]; ok {
+			return entry
+		}
+	}
+	// A family match alone cannot establish the capabilities of a variant.
+	if end := strings.IndexAny(id, "-_"); end >= 0 {
+		id = id[:end]
+	}
+	return pickerModel{family: models[id].family}
+}
+
+func catalogFamily(id string) string {
+	name, _, _ := strings.Cut(id, "-")
+	if base := strings.TrimRight(name, "0123456789."); len(base) > 1 {
+		name = base
+	}
+	switch name {
+	case "deepseek":
+		return "DeepSeek"
+	case "minimax":
+		return "MiniMax"
+	case "hy":
+		return "Hunyuan"
+	case "gpt", "glm", "qwq", "bge", "ernie":
+		return strings.ToUpper(name)
+	case "o1", "o3", "o4":
+		return "OpenAI o-series"
+	default:
+		return strings.ToUpper(name[:1]) + name[1:]
+	}
 }
 
 func requestLimits(model string, protocol providerProtocol) modelLimits {

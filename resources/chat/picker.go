@@ -85,9 +85,13 @@ func (m *Mod) setPicker(picker composerPicker) {
 func (m *Mod) renderPickerLabels() {
 	channel := m.settings.activeProvider()
 	model := channel.Model
+	var provider string
 	if model == "" {
 		model = m.tr("model.default")
+	} else {
+		provider = lookupPickerModel(model).family.provider
 	}
+	m.renderModelMark(m.node("model-trigger-mark"), m.node("model-trigger-icon"), provider)
 	m.node("model-label").SetText(model)
 
 	buttonLabel := m.tr("model.trigger", model)
@@ -106,27 +110,53 @@ func (m *Mod) renderPickerLabels() {
 }
 
 type modelChoice struct {
-	channelID string
-	model     string
+	channelID    string
+	model        string
+	channelName  string
+	capabilities []string
 }
 
 func (m *Mod) renderModelList(query string) {
+	m.resetListScroll("model-results")
 	list := m.node("model-list")
 	list.Clear()
 	query = strings.ToLower(strings.TrimSpace(query))
-	active := m.settings.activeProvider()
-	m.modelChoices = m.modelChoices[:0]
+	other := m.tr("model.other")
+	var families []pickerFamily
+	groups := make(map[string][]modelChoice)
 	for _, channel := range m.settings.Channels {
 		if !channel.Enabled {
 			continue
 		}
 		for _, model := range channel.Models {
 			label := model + " · " + channel.Name
-			if strings.Contains(strings.ToLower(label), query) {
-				id := "pick-model-" + strconv.Itoa(len(m.modelChoices))
-				m.modelChoices = append(m.modelChoices, modelChoice{channel.ID, model})
-				m.appendPickerOption(list, id, label, channel.ID == active.ID && model == active.Model)
+			entry := lookupPickerModel(model)
+			family := entry.family
+			if family.name == "" {
+				family.name = other
 			}
+			if query != "" && !strings.Contains(strings.ToLower(label), query) && !strings.Contains(strings.ToLower(family.name), query) {
+				continue
+			}
+			if family.name != other && len(groups[family.name]) == 0 {
+				families = append(families, family)
+			}
+			groups[family.name] = append(groups[family.name], modelChoice{channel.ID, model, channel.Name, entry.capabilities})
+		}
+	}
+	if len(groups[other]) > 0 {
+		families = append(families, pickerFamily{name: other})
+	}
+
+	active := m.settings.activeProvider()
+	m.modelChoices = m.modelChoices[:0]
+	for _, family := range families {
+		group := m.appendModelGroup(list, family)
+		for _, choice := range groups[family.name] {
+			id := "pick-model-" + strconv.Itoa(len(m.modelChoices))
+			m.modelChoices = append(m.modelChoices, choice)
+			selected := choice.channelID == active.ID && choice.model == active.Model
+			m.appendModelOption(group, id, choice, selected)
 		}
 	}
 	m.node("model-empty").SetHidden(len(m.modelChoices) != 0)
@@ -135,6 +165,76 @@ func (m *Mod) renderModelList(query string) {
 	} else {
 		m.node("model-empty").SetText(m.tr("model.noMatches"))
 	}
+}
+
+func (m *Mod) appendModelOption(group module.HTMLNode, id string, choice modelChoice, selected bool) {
+	option := m.appendPickerOption(group, id, choice.model, selected)
+	channel := m.child(option, "option-channel")
+	channel.RemoveAttribute("id")
+	channel.SetText("· " + choice.channelName)
+	channel.SetHidden(false)
+	label := choice.model + " · " + choice.channelName
+	if len(choice.capabilities) > 0 {
+		label += " · " + m.appendModelCapabilities(option, choice.capabilities)
+	}
+	option.SetAttribute("aria-label", label)
+}
+
+func (m *Mod) appendModelCapabilities(option module.HTMLNode, capabilities []string) string {
+	icons := m.template("tpl-model-capabilities").Clone()
+	icons.RemoveAttribute("id")
+	icons.SetHidden(false)
+	names := make([]string, 0, len(capabilities))
+	var suffix string
+	if m.settings.LightTheme {
+		suffix = "-light"
+	}
+	for _, capability := range capabilities {
+		names = append(names, m.tr("model.capability."+capability))
+		item := m.template("tpl-model-capability").Clone()
+		item.RemoveAttribute("id")
+		item.SetHidden(false)
+		item.SetAttribute("class", "model-capability capability-"+capability)
+		icon := m.child(item, "capability-icon")
+		icon.RemoveAttribute("id")
+		icon.SetAttribute("src", "icon://model-"+capability+suffix)
+		icons.Append(item)
+	}
+	description := strings.Join(names, " · ")
+	tip := m.child(icons, "capability-tip")
+	tip.RemoveAttribute("id")
+	tip.SetText(description)
+	option.Append(icons)
+	return description
+}
+
+func (m *Mod) appendModelGroup(list module.HTMLNode, family pickerFamily) module.HTMLNode {
+	group := m.template("tpl-model-group").Clone()
+	group.RemoveAttribute("id")
+	group.SetHidden(false)
+	group.SetAttribute("aria-label", family.name)
+	mark := m.child(group, "model-group-mark")
+	mark.RemoveAttribute("id")
+	icon := m.child(group, "model-group-icon")
+	icon.RemoveAttribute("id")
+	m.renderModelMark(mark, icon, family.provider)
+	heading := m.child(group, "model-group-name")
+	heading.RemoveAttribute("id")
+	heading.SetText(family.name)
+	list.Append(group)
+	return group
+}
+
+func (m *Mod) renderModelMark(mark, icon module.HTMLNode, provider string) {
+	if src := m.providerLogo(provider); src != "" {
+		mark.SetAttribute("class", "model-mark provider-logo")
+		icon.RemoveAttribute("class")
+		icon.SetAttribute("src", src)
+		return
+	}
+	mark.SetAttribute("class", "model-mark")
+	icon.SetAttribute("class", "icon")
+	icon.SetAttribute("src", "icon://model")
 }
 
 func (m *Mod) renderEffortList() {
@@ -146,7 +246,7 @@ func (m *Mod) renderEffortList() {
 	}
 }
 
-func (m *Mod) appendPickerOption(list module.HTMLNode, id, label string, selected bool) {
+func (m *Mod) appendPickerOption(list module.HTMLNode, id, label string, selected bool) module.HTMLNode {
 	option := m.template("tpl-picker-option").Clone()
 	list.Append(option)
 	option.SetHidden(false)
@@ -157,6 +257,7 @@ func (m *Mod) appendPickerOption(list module.HTMLNode, id, label string, selecte
 	if selected {
 		option.SetAttribute("class", "picker-option selected")
 	}
+	return option
 }
 
 func (m *Mod) chooseModel(id string) {

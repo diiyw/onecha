@@ -459,21 +459,8 @@ func (m *Mod) searchHistory(value string) {
 		return
 	}
 	m.historyQuery = query
-	if scroll := m.historyScroll(); scroll != nil {
-		scroll.Position[1] = 0
-		scroll.Momentum = [2]float32{}
-	}
+	m.resetListScroll("history-scroll")
 	m.renderHistory()
-}
-
-func (m *Mod) historyScroll() *scene.UIScroll {
-	content := m.context.Content()
-	if scroller, ok := content.HTMLNode(content.Root(), "history-scroll"); ok {
-		if area, ok := scroller.ScrollContainer(); ok {
-			return content.Mut[scene.UIScroll](area)
-		}
-	}
-	return nil
 }
 
 func (m *Mod) handleHistoryInput(event module.Input) bool {
@@ -508,7 +495,7 @@ func (m *Mod) handleHistoryInput(event module.Input) bool {
 	wasHorizontal := swipe.press.horizontal
 	swipe.handle(event, id, m.setHistorySwipeOffset)
 	if wasHorizontal != swipe.press.horizontal {
-		if scroll := m.historyScroll(); scroll != nil {
+		if scroll := m.listScroll("history-scroll"); scroll != nil {
 			// The scroll container otherwise cancels touch capture once it
 			// sees vertical travel, even when the gesture is mostly sideways.
 			scroll.DisableDrag = swipe.press.horizontal
@@ -534,7 +521,7 @@ func (m *Mod) setHistorySwipeOffset(id string, offset float32) {
 
 func (m *Mod) resetHistorySwipe() {
 	if m.historySwipe.press.horizontal {
-		if scroll := m.historyScroll(); scroll != nil {
+		if scroll := m.listScroll("history-scroll"); scroll != nil {
 			scroll.DisableDrag = false
 		}
 	}
@@ -590,6 +577,8 @@ func (m *Mod) showChat(c *conversation) {
 }
 
 func (m *Mod) renderTranscript() {
+	m.clearSelection()
+	clear(m.messageText)
 	c := m.active
 	m.answerView = nil
 	clear(m.reasoningViews)

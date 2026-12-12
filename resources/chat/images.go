@@ -5,7 +5,7 @@ import (
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
-	_ "image/png"
+	"image/png"
 	"slices"
 	"strings"
 
@@ -21,6 +21,7 @@ import (
 type attachmentImages struct {
 	previews map[string]*thumbnail
 	emoji    map[string]*graphics.Texture
+	logos    map[string]*graphics.Texture
 	queue    []*thumbnail
 	decoding bool
 	submit   func(workerResult)
@@ -28,6 +29,7 @@ type attachmentImages struct {
 
 const thumbPrefix = "attachment://"
 const emojiPrefix = "emoji://"
+const logoPrefix = "provider://"
 
 // The largest preview is a 96 CSS pixel square. Keep up to four device
 // pixels per CSS pixel for high-density displays.
@@ -44,12 +46,48 @@ func newAttachmentImages(submit func(workerResult)) *attachmentImages {
 	return &attachmentImages{
 		previews: make(map[string]*thumbnail),
 		emoji:    make(map[string]*graphics.Texture),
+		logos:    make(map[string]*graphics.Texture),
 		submit:   submit,
 	}
 }
 
+func (m *Mod) providerLogo(provider string) string {
+	if provider == "" {
+		return ""
+	}
+	if _, cached := m.images.logos[provider]; !cached {
+		m.images.logos[provider] = m.loadProviderLogo(provider)
+	}
+	if m.images.logos[provider] == nil {
+		return ""
+	}
+	return logoPrefix + provider
+}
+
+func (m *Mod) loadProviderLogo(provider string) *graphics.Texture {
+	file, err := m.context.OpenResource("provider_" + provider)
+	if err != nil {
+		return nil
+	}
+	defer file.Close()
+	logo, err := png.Decode(file)
+	if err != nil {
+		return nil
+	}
+	// Keep four device pixels per CSS pixel for the 16px provider mark.
+	pixels := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	draw.BiLinear.Scale(pixels, pixels.Bounds(), logo, logo.Bounds(), draw.Src, nil)
+	return graphics.TextureFromOwnedImage(pixels, graphics.TextureOptions{
+		Mipmap: true, Usage: graphics.ResourceUsageDefault,
+	})
+}
+
 // ResolveHTMLImage implements htmlui.ImageProvider.
 func (images *attachmentImages) ResolveHTMLImage(source string, width, height float32) (*graphics.Texture, bool) {
+	if provider, ok := strings.CutPrefix(source, logoPrefix); ok {
+		texture := images.logos[provider]
+		return texture, texture != nil
+	}
 	if stem, ok := strings.CutPrefix(source, emojiPrefix); ok {
 		if texture, cached := images.emoji[stem]; cached {
 			return texture, texture != nil

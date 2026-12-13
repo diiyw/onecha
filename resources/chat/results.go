@@ -13,6 +13,8 @@ import (
 // applyResult applies one background outcome on the Onix thread.
 func (m *Mod) applyResult(result workerResult) {
 	switch result.kind {
+	case "workspace":
+		result.workspace()
 	case "thumbnail":
 		if m.images.finish(result.thumbnail) {
 			m.refreshImageProvider()
@@ -155,17 +157,27 @@ func (m *Mod) applyDelta(result workerResult) {
 			entry.Parts = append(entry.Parts, messagePart{kind: partReasoning, thinking: true})
 			part = entry.lastPart()
 		}
-		part.text += result.reasoning
+		chat.appendDelta(part, result.reasoning)
 	}
 	if result.text != "" {
 		entry.finishReasoning()
 		part := entry.lastPart()
-		if part != nil && part.kind == partText {
-			part.text += result.text
-		} else {
-			entry.Parts = append(entry.Parts, messagePart{kind: partText, text: result.text})
+		if part == nil || part.kind != partText {
+			entry.Parts = append(entry.Parts, messagePart{kind: partText})
+			part = entry.lastPart()
 		}
+		chat.appendDelta(part, result.text)
 	}
+}
+
+// Only the last part of a running answer can grow. Reset drops the backing
+// array without overwriting strings still displayed or saved in earlier parts.
+func (chat *conversation) appendDelta(part *messagePart, fragment string) {
+	if part.text == "" {
+		chat.delta.Reset()
+	}
+	chat.delta.WriteString(fragment)
+	part.text = chat.delta.String()
 }
 
 func (entry *message) finishReasoning() {
@@ -191,6 +203,7 @@ func (m *Mod) chatNotice(chat *conversation, text string) {
 
 func (m *Mod) applyDone(result workerResult) {
 	chat := result.chat
+	chat.delta.Reset()
 	if result.summary.Text != "" {
 		chat.summary = result.summary
 	}

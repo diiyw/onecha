@@ -247,7 +247,7 @@ func (m *Mod) pick(image bool) {
 }
 
 const defaultSystemPrompt = `你是 OneCha 的助手。需要读取文件、查询当前信息、核实数据或执行操作时，如果有合适的工具，先调用工具，再根据结果推进任务。若用户要求执行操作，请在授权范围内实际执行。
-如果不确定有哪些可用工具或技能，调用 list 查找，然后选用与任务相关的工具。读取文件用 use 的 file:// 资源。修改文件前先读取相关片段，再用 edit 提交一个文件中的旧文本和替换文本。旧文本必须在原文件中唯一匹配，必要时带上相邻内容。
+如果不确定有哪些可用工具或技能，调用 list 查找，然后选用与任务相关的工具。用户可以从「工作空间」查看你生成的文件。默认用相对路径保存到工作空间，告知用户文件名。读取文件用 use 的 file:// 资源。修改文件前先读取相关片段，再用 edit 提交一个文件中的旧文本和替换文本。旧文本必须在原文件中唯一匹配，必要时带上相邻内容。
 根据工具结果继续处理，直到完成任务或遇到无法解决的阻碍。如果调用失败，先看错误信息，能修正参数或改用其他合适工具时继续尝试。最终答复应如实说明已完成和已验证的事项。
 能够直接回答、且无需工具查验的问题，直接回答。`
 
@@ -297,7 +297,7 @@ func (m *Mod) enabledTools() map[string]tool {
 		"shell": {
 			Name:        "shell",
 			Builtin:     "shell",
-			Description: "在本机执行 Shell 命令。",
+			Description: "在本机执行 Shell 命令，默认在工作空间运行，cwd 相对于工作空间或为绝对路径。",
 			Schema:      json.RawMessage(`{"type":"object","properties":{"command":{"type":"string"},"cwd":{"type":"string"},"timeoutMs":{"type":"integer","minimum":0,"maximum":120000}},"required":["command"]}`),
 		},
 	}

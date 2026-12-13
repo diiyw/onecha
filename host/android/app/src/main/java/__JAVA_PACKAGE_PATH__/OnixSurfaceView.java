@@ -27,6 +27,8 @@ import android.view.inputmethod.ExtractedTextRequest;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 
+import androidx.core.view.WindowInsetsControllerCompat;
+
 import java.text.BreakIterator;
 import java.util.Locale;
 
@@ -49,14 +51,18 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
     private boolean surfaceReady;
     private boolean resumed;
     private boolean frameScheduled;
+    private final WindowInsetsControllerCompat systemBars;
+    private boolean lightStatusBar;
+    private int topInset;
     private int keyboardOverlap;
-    private float reportedKeyboardFraction;
+    private boolean insetsChanged;
     private long textInputConfig = Long.MIN_VALUE;
     private EditorConnection currentInputConnection;
     private final OnixMouseInput mouseInput = new OnixMouseInput();
 
-    public OnixSurfaceView(Context context) {
+    public OnixSurfaceView(Context context, WindowInsetsControllerCompat systemBars) {
         super(context);
+        this.systemBars = systemBars;
         setFocusable(true);
         setFocusableInTouchMode(true);
         getHolder().addCallback(this);
@@ -156,7 +162,7 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
         } else {
             NativeBridge.resize(width, height);
         }
-        reportedKeyboardFraction = -1;
+        insetsChanged = true;
         scheduleFrame();
     }
 
@@ -174,12 +180,17 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
         if (!resumed || !surfaceReady || !started) {
             return;
         }
-        float fraction = Math.min(1f, (float)keyboardOverlap / Math.max(1, getHeight()));
-        if (fraction != reportedKeyboardFraction) {
-            OnechaNative.setKeyboardOverlap(fraction);
-            reportedKeyboardFraction = fraction;
+        if (insetsChanged) {
+            float height = Math.max(1, getHeight());
+            OnechaNative.setWindowInsets(Math.min(1f, topInset / height), Math.min(1f, keyboardOverlap / height));
+            insetsChanged = false;
         }
         NativeBridge.update();
+        boolean light = OnechaNative.isLightTheme();
+        if (light != lightStatusBar) {
+            systemBars.setAppearanceLightStatusBars(light);
+            lightStatusBar = light;
+        }
         OnechaHost.sync();
         final long nextTextInputConfig = NativeBridge.textInputConfig();
         if (nextTextInputConfig != textInputConfig) {
@@ -191,8 +202,11 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
         scheduleFrame();
     }
 
-    void setKeyboardOverlap(int pixels) {
-        keyboardOverlap = pixels;
+    void setWindowInsets(int top, int keyboard) {
+        if (topInset == top && keyboardOverlap == keyboard) return;
+        topInset = top;
+        keyboardOverlap = keyboard;
+        insetsChanged = true;
     }
 
     public void onResume() {

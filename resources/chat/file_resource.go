@@ -43,7 +43,7 @@ func rootedPath(roots []string, path string) (*os.Root, string, error) {
 	return nil, "", fmt.Errorf("文件位于允许目录之外：%s", path)
 }
 
-func (r *toolRuntime) readFile(ctx context.Context, u *url.URL) (string, error) {
+func fileResourcePath(u *url.URL) string {
 	path := filepath.FromSlash(u.Path)
 	if u.Host != "" && u.Host != "localhost" {
 		path = filepath.Join(u.Host, strings.TrimPrefix(path, string(filepath.Separator)))
@@ -51,7 +51,11 @@ func (r *toolRuntime) readFile(ctx context.Context, u *url.URL) (string, error) 
 	if filepath.Separator == '\\' && strings.HasPrefix(path, "\\") && filepath.VolumeName(path[1:]) != "" {
 		path = path[1:]
 	}
-	root, name, err := rootedPath(r.fileRoots, path)
+	return path
+}
+
+func (r *toolRuntime) readFile(ctx context.Context, u *url.URL) (string, error) {
+	root, name, err := rootedPath(r.fileRoots, fileResourcePath(u))
 	if err != nil {
 		return "", err
 	}
@@ -293,8 +297,7 @@ func replaceRootFile(root *os.Root, name, text string, original os.FileInfo) err
 	switch {
 	case original == nil && current != nil, original != nil && current == nil:
 		return fmt.Errorf("文件已更改，请重新读取后再编辑")
-	case original != nil && (!os.SameFile(original, current) || original.Size() != current.Size() ||
-		!original.ModTime().Equal(current.ModTime()) || original.Mode() != current.Mode()):
+	case original != nil && (!sameWorkspaceEntry(original, current)):
 		return fmt.Errorf("文件已更改，请重新读取后再编辑")
 	}
 	return root.Rename(tmp, name)

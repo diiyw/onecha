@@ -27,11 +27,18 @@ const (
 	KindInstallUpdate
 	KindOpenUpdate
 	KindCopyText
+	KindOpenWorkspace
+	KindExportFile
+	KindSaveDownload
 )
 
 var ErrUnavailable = errors.New("host: native bridge is unavailable")
 
 var enteredForeground atomic.Bool
+var lightTheme atomic.Bool
+
+// SetLightTheme lets the Android host choose contrasting status bar icons.
+func SetLightTheme(light bool) { lightTheme.Store(light) }
 
 // HasEnteredForeground reports whether the iOS host has become active.
 func HasEnteredForeground() bool { return enteredForeground.Load() }

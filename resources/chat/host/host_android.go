@@ -12,6 +12,14 @@ import "unsafe"
 
 func nativeAvailable() bool { return true }
 
+//export OnixHostLightTheme
+func OnixHostLightTheme() C.int {
+	if lightTheme.Load() {
+		return 1
+	}
+	return 0
+}
+
 //export OnixHostCommand
 func OnixHostCommand() C.uint64_t { return C.uint64_t(nativeCommand()) }
 

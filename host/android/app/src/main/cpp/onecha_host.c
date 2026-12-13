@@ -6,7 +6,8 @@
 uint64_t OnixHostCommand(void);
 int OnixHostTextEditFlags(void);
 int OnixHostTextEditValue(uint16_t *buffer, int capacity);
-void OnixHostSetKeyboardOverlap(float fraction);
+void OnixHostSetWindowInsets(float top, float keyboard);
+int OnixHostLightTheme(void);
 int OnixHostCommandText(char *buffer, int capacity);
 void OnixHostComplete(uint64_t sequence, int status, const char *text, const char *data, int length);
 
@@ -38,10 +39,17 @@ __JNI_PACKAGE_PREFIX__OnechaNative_textEditFlags(JNIEnv *env, jclass clazz) {
 }
 
 JNIEXPORT void JNICALL
-__JNI_PACKAGE_PREFIX__OnechaNative_setKeyboardOverlap(JNIEnv *env, jclass clazz, jfloat fraction) {
+__JNI_PACKAGE_PREFIX__OnechaNative_setWindowInsets(JNIEnv *env, jclass clazz, jfloat top, jfloat keyboard) {
 	(void)env;
 	(void)clazz;
-	OnixHostSetKeyboardOverlap(fraction);
+	OnixHostSetWindowInsets(top, keyboard);
+}
+
+JNIEXPORT jboolean JNICALL
+__JNI_PACKAGE_PREFIX__OnechaNative_isLightTheme(JNIEnv *env, jclass clazz) {
+	(void)env;
+	(void)clazz;
+	return OnixHostLightTheme() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jstring JNICALL

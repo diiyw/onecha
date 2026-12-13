@@ -2,7 +2,7 @@
 
 build:
 	python3 scripts/update_models.py --allow-stale
-	go build -o dist/ .
+	go build -trimpath -ldflags="-s -w" -o dist/ .
 
 models:
 	python3 scripts/update_models.py

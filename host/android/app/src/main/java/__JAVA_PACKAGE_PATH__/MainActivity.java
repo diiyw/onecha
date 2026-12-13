@@ -20,21 +20,24 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
-		getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
 		WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
 		getWindow().setSoftInputMode(Build.VERSION.SDK_INT >= 30
 			? WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
 			: WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-		surfaceView = new OnixSurfaceView(this);
 		FrameLayout rootView = new FrameLayout(this);
 		rootView.setBackgroundColor(Color.BLACK);
+		setContentView(rootView);
+		WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), rootView);
+		bars.setAppearanceLightStatusBars(false);
+		bars.setAppearanceLightNavigationBars(false);
+		surfaceView = new OnixSurfaceView(this, bars);
 		ViewCompat.setOnApplyWindowInsetsListener(rootView, (view, insets) -> {
 			Insets safe = insets.getInsets(WindowInsetsCompat.Type.systemBars()
 				| WindowInsetsCompat.Type.displayCutout());
-			view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
-			// Keep the GPU surface at its safe-area size. Only the page reflows above the IME.
+			// Draw behind the status bar. Only the page content avoids the top inset and IME.
+			view.setPadding(safe.left, 0, safe.right, safe.bottom);
 			int imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
-			surfaceView.setKeyboardOverlap(Math.max(0, imeBottom - safe.bottom));
+			surfaceView.setWindowInsets(safe.top, Math.max(0, imeBottom - safe.bottom));
 			return insets;
 		});
 		rootView.addView(surfaceView, new FrameLayout.LayoutParams(
@@ -43,10 +46,6 @@ public final class MainActivity extends Activity {
 		));
 		NativeBridge.initPlatformServices(rootView);
 		OnechaHost.attach(this);
-		setContentView(rootView);
-		WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), rootView);
-		bars.setAppearanceLightStatusBars(false);
-		bars.setAppearanceLightNavigationBars(false);
     }
 
     @Override

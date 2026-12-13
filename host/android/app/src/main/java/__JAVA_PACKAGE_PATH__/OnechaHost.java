@@ -4,8 +4,16 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.provider.MediaStore;
+import android.os.Build;
 import android.net.Uri;
 import android.provider.OpenableColumns;
+import android.provider.DocumentsContract;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.OutputStream;
 import android.util.Base64;
 import android.webkit.MimeTypeMap;
 
@@ -34,6 +42,12 @@ public final class OnechaHost {
 	private static final int KIND_FILES_DIR = 6;
 	private static final int KIND_INSTALL_UPDATE = 7;
 	private static final int KIND_COPY_TEXT = 9;
+
+	private static final int KIND_OPEN_WORKSPACE = 10;
+	private static final int KIND_EXPORT_FILE = 11;
+	private static final int KIND_SAVE_DOWNLOAD = 12;
+	private static final int REQUEST_EXPORT = 4109;
+	private static File exportFile;
 
 	private static final int REQUEST_PICK = 4107;
 	private static final int MAX_PICK_BYTES = 16 * 1024 * 1024;
@@ -70,6 +84,11 @@ public final class OnechaHost {
 			case KIND_FILES_DIR:
 				OnechaNative.hostComplete(sequence, 0, activity.getFilesDir().getAbsolutePath(), null, 0);
 				break;
+			case KIND_OPEN_WORKSPACE:
+			case KIND_EXPORT_FILE:
+			case KIND_SAVE_DOWNLOAD:
+				workspace(sequence, kind);
+				break;
 			case KIND_PICK_IMAGE:
 				startPick("image/*");
 				break;
@@ -94,6 +113,77 @@ public final class OnechaHost {
 			default:
 				OnechaNative.hostComplete(sequence, 1, "unknown host command", null, 0);
 				break;
+		}
+	}
+
+	private static void workspace(long sequence, int kind) {
+		try {
+			String path = new String(Base64.decode(OnechaNative.hostCommandText(), Base64.DEFAULT), StandardCharsets.UTF_8);
+			if (kind == KIND_OPEN_WORKSPACE) {
+				Uri uri = WorkspaceProvider.directoryUri(activity, path);
+				Intent view = new Intent(Intent.ACTION_VIEW)
+					.setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
+					.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+				try {
+					activity.startActivity(view);
+				} catch (android.content.ActivityNotFoundException e) {
+					Intent browse = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+					browse.putExtra(DocumentsContract.EXTRA_INITIAL_URI, uri);
+					activity.startActivity(browse);
+				}
+				OnechaNative.hostComplete(sequence, 0, "", null, 0);
+				return;
+			}
+			if (kind == KIND_SAVE_DOWNLOAD && Build.VERSION.SDK_INT >= 29) {
+				ContentResolver resolver = activity.getContentResolver();
+				worker.execute(() -> saveDownload(sequence, resolver, new File(path)));
+				return;
+			}
+			exportFile = new File(path);
+			Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+			save.addCategory(Intent.CATEGORY_OPENABLE);
+			save.setType(WorkspaceProvider.mime(exportFile.getName()));
+			save.putExtra(Intent.EXTRA_TITLE, exportFile.getName());
+			busy = true;
+			activity.startActivityForResult(save, REQUEST_EXPORT);
+		} catch (RuntimeException error) {
+			busy = false;
+			exportFile = null;
+			OnechaNative.hostComplete(sequence, 1, error.toString(), null, 0);
+		}
+	}
+
+	private static void writeExport(ContentResolver resolver, File source, Uri uri) throws java.io.IOException {
+		try (FileInputStream in = new FileInputStream(source);
+		     OutputStream out = resolver.openOutputStream(uri, "wt")) {
+			if (out == null) throw new java.io.IOException("Cannot open destination");
+			byte[] buffer = new byte[65536];
+			int n;
+			while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+		}
+	}
+
+	@android.annotation.TargetApi(29)
+	private static void saveDownload(long sequence, ContentResolver resolver, File source) {
+		Uri uri = null;
+		try {
+			ContentValues values = new ContentValues();
+			values.put(MediaStore.MediaColumns.DISPLAY_NAME, source.getName());
+			values.put(MediaStore.MediaColumns.MIME_TYPE, WorkspaceProvider.mime(source.getName()));
+			values.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/Onecha");
+			values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+			uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+			if (uri == null) throw new java.io.IOException("Cannot create download");
+			writeExport(resolver, source, uri);
+			values.clear();
+			values.put(MediaStore.MediaColumns.IS_PENDING, 0);
+			if (resolver.update(uri, values, null, null) != 1) throw new java.io.IOException("Cannot publish download");
+			OnechaNative.hostComplete(sequence, 0, "Download/Onecha/" + displayName(uri), null, 0);
+		} catch (Exception error) {
+			if (uri != null) {
+				try { resolver.delete(uri, null, null); } catch (RuntimeException ignored) {}
+			}
+			OnechaNative.hostComplete(sequence, 1, error.toString(), null, 0);
 		}
 	}
 
@@ -155,7 +245,9 @@ public final class OnechaHost {
 			}
 			return true;
 		}
-		if (requestCode != REQUEST_PICK) return false;
+		if (requestCode != REQUEST_PICK && requestCode != REQUEST_EXPORT) return false;
+		final File source = exportFile;
+		exportFile = null;
 		busy = false;
 		final long sequence = pendingSequence;
 		if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
@@ -163,6 +255,19 @@ public final class OnechaHost {
 			return true;
 		}
 		final Uri uri = data.getData();
+		if (requestCode == REQUEST_EXPORT) {
+			if (source == null) return true;
+			final ContentResolver resolver = activity.getContentResolver();
+			worker.execute(() -> {
+				try {
+					writeExport(resolver, source, uri);
+					OnechaNative.hostComplete(sequence, 0, "", null, 0);
+				} catch (Exception e) {
+					OnechaNative.hostComplete(sequence, 1, e.toString(), null, 0);
+				}
+			});
+			return true;
+		}
 		worker.execute(() -> {
 			try {
 				byte[] bytes = read(uri);

@@ -16,6 +16,10 @@
       "kind": "html",
       "path": "chat.html"
     },
+    "noto_sans_sc_license": {
+      "kind": "data",
+      "path": "LICENSE.NotoSansSC"
+    },
     "lobehub_license": {
       "kind": "data",
       "path": "LICENSE.lobehub"

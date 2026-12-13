@@ -16,6 +16,11 @@ targets:
       - OnechaHost.swift
       - OnixMetalView.swift
       - Assets.xcassets
+    info:
+      path: Info.plist
+      properties:
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
     configFiles:
       Debug: OnechaHost.xcconfig
       Release: OnechaHost.xcconfig

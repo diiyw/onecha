@@ -53,11 +53,22 @@ func (m message) plainText() string {
 	if len(m.Parts) == 0 {
 		return m.Text
 	}
+	var first string
 	var text strings.Builder
 	for _, part := range m.Parts {
 		if part.kind == partText {
+			if first == "" {
+				first = part.text
+				continue
+			}
+			if text.Len() == 0 {
+				text.WriteString(first)
+			}
 			text.WriteString(part.text)
 		}
+	}
+	if text.Len() == 0 {
+		return first + m.Text
 	}
 	text.WriteString(m.Text)
 	return text.String()
@@ -274,11 +285,13 @@ func buildMessages(history []message, prompts []string) []chatMessage {
 }
 
 func encodeMessage(m message) chatMessage {
-	text := m.plainText()
+	var text string
 	encoded := chatMessage{Role: m.Role}
 	if m.Role == "assistant" {
 		text = assistantHistoryText(m, false)
 		encoded.archivedAssistant = &m
+	} else {
+		text = m.plainText()
 	}
 	if len(m.Files) == 0 {
 		encoded.Content = text
@@ -507,7 +520,11 @@ func readOpenAIStream(reader *sseReader, onDelta func(text, reasoning string)) (
 	var finishReason string
 	var usage int
 	var calls []chatCall
-	pending := make(map[int]struct{ id, name, args string })
+	type pendingCall struct {
+		id, name string
+		args     strings.Builder
+	}
+	pending := make(map[int]*pendingCall)
 	for {
 		data, ok, err := reader.next()
 		if err != nil {
@@ -549,24 +566,27 @@ func readOpenAIStream(reader *sseReader, onDelta func(text, reasoning string)) (
 					return chatMessage{}, appError("error.openaiToolIndex", call.Index)
 				}
 				entry := pending[call.Index]
+				if entry == nil {
+					entry = &pendingCall{}
+					pending[call.Index] = entry
+				}
 				if call.ID != "" {
 					entry.id = call.ID
 				}
 				if call.Function.Name != "" {
 					entry.name = call.Function.Name
 				}
-				entry.args += call.Function.Arguments
-				pending[call.Index] = entry
+				entry.args.WriteString(call.Function.Arguments)
 			}
 		}
 	}
 	answer := chatMessage{Role: "assistant", outputCapped: finishReason == "length", toolCallsStarted: len(pending) > 0, usageTokens: usage}
 	for index := range len(pending) {
 		entry := pending[index]
-		if finishReason == "length" || finishReason == "content_filter" || entry.id == "" || entry.name == "" || !json.Valid([]byte(entry.args)) {
+		if finishReason == "length" || finishReason == "content_filter" || entry == nil || entry.id == "" || entry.name == "" || !json.Valid([]byte(entry.args.String())) {
 			return answer, appError("error.toolIncomplete")
 		}
-		calls = append(calls, newChatCall(entry.id, entry.name, entry.args))
+		calls = append(calls, newChatCall(entry.id, entry.name, entry.args.String()))
 	}
 	answer.ToolCalls = calls
 	return answer, nil

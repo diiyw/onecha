@@ -16,11 +16,13 @@ type view struct {
 	row    module.HTMLNode
 	parts  []partView
 	groups []*toolGroupView
+	links  *workspaceLinks
 }
 
 type partView struct {
 	row       module.HTMLNode
 	shownText string
+	stream    *markdownStream
 	reasoning *reasoningView
 	tool      *toolView
 }
@@ -97,6 +99,9 @@ func (m *Mod) appendMessage(msg message, index int, live bool) *view {
 	v := &view{row: row}
 	var text module.HTMLNode
 	hasAnalysis := msg.Role == "assistant" && !msg.Resource
+	if hasAnalysis {
+		v.links = &workspaceLinks{m: m}
+	}
 	if hasAnalysis || slices.ContainsFunc(msg.Parts, func(p messagePart) bool {
 		return p.kind == partReasoning || p.kind == partTool
 	}) {
@@ -110,7 +115,7 @@ func (m *Mod) appendMessage(msg message, index int, live bool) *view {
 			setMessageText(m.template("tpl-markdown"), text, msg.Text)
 			m.messageText[text] = msg.Text
 		} else {
-			m.renderMarkdown(text, msg.Text)
+			m.renderMarkdownStream(text, msg.Text, nil, v.links)
 		}
 	}
 	files := m.child(row, "msg-files")
@@ -164,7 +169,7 @@ func (m *Mod) renderMessageParts(v *view, parts []messagePart, live bool) {
 			}
 			v.parts = append(v.parts, rendered)
 		}
-		m.renderPart(&v.parts[i], part)
+		m.renderPart(&v.parts[i], part, live && i == len(parts)-1, v.links)
 		if group != nil && group.closedAt < 0 && part.kind == partText && strings.TrimSpace(part.text) != "" {
 			group.closedAt = i
 			m.updateToolGroup(group, parts[group.start:i], false)
@@ -219,13 +224,19 @@ func analysisPhase(parts []messagePart, live bool) toolCaption {
 	return toolCaption{Key: "tool.group.thinking"}
 }
 
-func (m *Mod) renderPart(v *partView, part messagePart) {
+func (m *Mod) renderPart(v *partView, part messagePart, growing bool, links *workspaceLinks) {
 	switch part.kind {
 	case partText:
 		if v.shownText != part.text {
 			v.shownText = part.text
 			v.row.SetHidden(strings.TrimSpace(part.text) == "")
-			m.renderMarkdown(v.row, part.text)
+			if growing && v.stream == nil {
+				v.stream = &markdownStream{}
+			}
+			m.renderMarkdownStream(v.row, part.text, v.stream, links)
+		}
+		if !growing {
+			v.stream = nil
 		}
 	case partReasoning:
 		if v.reasoning == nil {
@@ -240,6 +251,9 @@ func (m *Mod) renderPart(v *partView, part messagePart) {
 		}
 		m.renderReasoning(v.reasoning, part.text, part.thinking)
 	case partTool:
+		if v.tool.activity.Status != part.tool.Status {
+			links.remember(part.tool)
+		}
 		m.renderToolActivity(v.tool, part.tool)
 	case partCompaction:
 		if v.shownText != part.text {
@@ -379,7 +393,9 @@ func (m *Mod) renderToolOutput(v *toolView) {
 				output = m.tr("tool.wait")
 			}
 		}
-		setMessageText(m.template("tpl-markdown"), v.output, output)
+		links := workspaceLinks{m: m}
+		links.remember(v.activity)
+		links.setText(m.template("tpl-markdown"), v.output, output)
 		m.messageText[v.output] = output
 	}
 }

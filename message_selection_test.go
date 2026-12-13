@@ -44,38 +44,7 @@ func TestMessageTextSelection(t *testing.T) {
 	h.click("back-history")
 	h.click("chat-existing")
 	h.click("theme-toggle")
-	state := input.NewState()
-	w.InsertResource(state)
-	camera := scene.SpawnCamera2D(w)
-	w.GetMut[scene.Camera](camera).UpdateViewport(420, 900)
-	check := func(err error) {
-		t.Helper()
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	check(scene.SyncGlobalTransformSystem("").Run(w))
-	var touches ecs.MessageReader[scene.InputEvent]
-	var clicks ecs.MessageReader[htmlui.Event]
-	frame := func() {
-		t.Helper()
-		check(scene.SyncUIGlobalTransformSystem("").Run(w))
-		check(scene.DispatchInputEvents2DSystem("").Run(w))
-		check(ui.UpdateSystem("").Run(w))
-		for _, event := range touches.ReadInto(w, nil) {
-			check(h.runtime.HandleInput(event))
-		}
-		for _, event := range clicks.ReadInto(w, nil) {
-			check(h.runtime.HandleHTMLEvent(event))
-		}
-		check(h.runtime.Dispatch())
-		check(h.runtime.Update(.016))
-		check(scene.UIScrollSystem("").Run(w))
-		check(ui.Sync(w))
-		check(ui.SyncAfterLayout(w))
-		h.runtime.SyncScopes()
-		state.EndFrame()
-	}
+	state, frame := h.touchFrames()
 	frame()
 	messages, _ := htmlui.NodeByID(w, h.page, "messages")
 	area, _ := messages.ScrollContainer()
@@ -259,4 +228,41 @@ func TestMessageTextSelection(t *testing.T) {
 	if clipboard != longReply {
 		t.Fatalf("full reply = %q", clipboard)
 	}
+}
+
+func (h *dragHarness) touchFrames() (*input.State, func()) {
+	t, w := h.t, h.world
+	state := input.NewState()
+	w.InsertResource(state)
+	camera := scene.SpawnCamera2D(w)
+	w.GetMut[scene.Camera](camera).UpdateViewport(420, 900)
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(scene.SyncGlobalTransformSystem("").Run(w))
+	var touches ecs.MessageReader[scene.InputEvent]
+	var clicks ecs.MessageReader[htmlui.Event]
+	frame := func() {
+		t.Helper()
+		check(scene.SyncUIGlobalTransformSystem("").Run(w))
+		check(scene.DispatchInputEvents2DSystem("").Run(w))
+		check(ui.UpdateSystem("").Run(w))
+		for _, event := range touches.ReadInto(w, nil) {
+			check(h.runtime.HandleInput(event))
+		}
+		for _, event := range clicks.ReadInto(w, nil) {
+			check(h.runtime.HandleHTMLEvent(event))
+		}
+		check(h.runtime.Dispatch())
+		check(h.runtime.Update(.016))
+		check(scene.UIScrollSystem("").Run(w))
+		check(ui.Sync(w))
+		check(ui.SyncAfterLayout(w))
+		h.runtime.SyncScopes()
+		state.EndFrame()
+	}
+	return state, frame
 }

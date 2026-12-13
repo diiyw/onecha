@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -45,7 +46,7 @@ type shellRequest struct {
 	TimeoutMs int    `json:"timeoutMs,omitempty"`
 }
 
-func (s shellRequest) run(ctx context.Context) (string, error) {
+func (s shellRequest) run(ctx context.Context, roots []string) (string, error) {
 	command := s.Command
 	if !shellAvailable() {
 		return "", fmt.Errorf("当前平台不支持本机 shell")
@@ -71,6 +72,12 @@ func (s shellRequest) run(ctx context.Context) (string, error) {
 	}
 	cmd := exec.CommandContext(ctx, exe, flag, command)
 	cmd.Dir = s.Cwd
+	if !filepath.IsAbs(cmd.Dir) {
+		if len(roots) == 0 {
+			return "", appError("workspace.invalid")
+		}
+		cmd.Dir = filepath.Join(roots[0], cmd.Dir)
+	}
 	configureCommand(cmd)
 	cmd.WaitDelay = time.Second
 	stdout, stderr := boundedOutput{limit: maxResourceBytes / 2}, boundedOutput{limit: maxResourceBytes / 2}

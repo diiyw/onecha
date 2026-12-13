@@ -15,6 +15,8 @@ final class OnechaHost: NSObject, UIDocumentPickerDelegate {
 	private static let kindSecretDelete: UInt64 = 5
 	private static let kindOpenUpdate: UInt64 = 8
 	private static let kindCopyText: UInt64 = 9
+	private static let kindOpenWorkspace: UInt64 = 10
+	private static let kindExportFile: UInt64 = 11
 
 	private static let maxPickBytes = 16 * 1024 * 1024
 	private static let keychainService = "onecha.secrets"
@@ -24,6 +26,7 @@ final class OnechaHost: NSObject, UIDocumentPickerDelegate {
 	private var handledSequence: UInt64 = 0
 	private var pendingSequence: UInt64 = 0
 	private var busy = false
+	private var workspacePicker = false
 
 	func attach(_ view: UIView) {
 		hostView = view
@@ -48,6 +51,25 @@ final class OnechaHost: NSObject, UIDocumentPickerDelegate {
 		handledSequence = sequence
 		pendingSequence = sequence
 		switch packed & 0xff {
+		case Self.kindOpenWorkspace, Self.kindExportFile:
+			guard let presenter = presentingViewController(),
+			      let data = Data(base64Encoded: Self.commandText()),
+			      let path = String(data: data, encoding: .utf8) else {
+				Self.complete(sequence, status: 1, text: "Cannot open Files")
+				return
+			}
+			let url = URL(fileURLWithPath: path)
+			let picker: UIDocumentPickerViewController
+			if (packed & 0xff) == Self.kindExportFile {
+				picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
+			} else {
+				picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
+				picker.directoryURL = url
+			}
+			workspacePicker = true
+			busy = true
+			picker.delegate = self
+			presenter.present(picker, animated: true)
 		case Self.kindPickImage:
 			startPick(image: true)
 		case Self.kindPickFile:
@@ -123,6 +145,11 @@ final class OnechaHost: NSObject, UIDocumentPickerDelegate {
 	func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
 		busy = false
 		let sequence = pendingSequence
+		if workspacePicker {
+			workspacePicker = false
+			Self.complete(sequence, status: 0, text: "")
+			return
+		}
 		guard let url = urls.first else {
 			Self.complete(sequence, status: 1, text: "cancelled")
 			return
@@ -143,6 +170,7 @@ final class OnechaHost: NSObject, UIDocumentPickerDelegate {
 	}
 
 	func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+		workspacePicker = false
 		busy = false
 		Self.complete(pendingSequence, status: 1, text: "cancelled")
 	}

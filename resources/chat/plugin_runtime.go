@@ -183,7 +183,7 @@ func evaluatePlugin(ctx context.Context, job pluginJob) (string, error) {
 		case op == "write" && perm.Write:
 			return nil, writeRootFile(job.Roots, path, data)
 		case op == "shell" && perm.Shell:
-			return (shellRequest{Command: path}).run(ctx)
+			return (shellRequest{Command: path}).run(ctx, job.Roots)
 		case op == "http" && perm.Network:
 			u, err := url.Parse(path)
 			if err != nil {

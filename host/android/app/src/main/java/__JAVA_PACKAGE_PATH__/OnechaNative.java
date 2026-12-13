@@ -6,7 +6,8 @@ public final class OnechaNative {
 
 	static native int textEditFlags();
 	static native String textEditValue();
-	static native void setKeyboardOverlap(float fraction);
+	static native void setWindowInsets(float top, float keyboard);
+	static native boolean isLightTheme();
 
 	public static long hostCommand() { return nativeHostCommand(); }
 	public static String hostCommandText() { return nativeHostCommandText(); }

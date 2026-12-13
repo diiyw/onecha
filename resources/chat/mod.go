@@ -21,6 +21,7 @@ import (
 
 // workerResult carries one background outcome back to the Onix thread.
 type workerResult struct {
+	workspace    func()
 	thumbnail    *thumbnail
 	approval     *toolApproval
 	retry        *retryConfirmation
@@ -49,6 +50,9 @@ type workerResult struct {
 // Mod owns the chat surface, its state, and the single-threaded UI updates.
 // Background work only pushes results into a queue that Update drains.
 type Mod struct {
+	workspace        *workspaceView
+	workspaceLinkID  uint64
+	workspaceHost    func(host.Result)
 	context          *module.Context
 	document         module.HTMLNode
 	store            *store
@@ -201,6 +205,7 @@ func (m *Mod) Update(*module.Context, module.Tick) error {
 	}
 	m.drainResults()
 	m.pollHost()
+	m.refreshWorkspace()
 	m.updateSelection()
 	return m.syncTranscriptScroll()
 }
@@ -271,7 +276,10 @@ func (m *Mod) pollHost() {
 		m.node("open-language").RemoveAttribute("disabled")
 		return
 	}
-	if m.updates.hostPending {
+	if done := m.workspaceHost; done != nil {
+		m.workspaceHost = nil
+		done(result)
+	} else if m.updates.hostPending {
 		m.updates.hostPending = false
 		m.finishUpdate(result.Err)
 	} else if request := m.hostSecret; request != nil {
@@ -356,7 +364,11 @@ func (m *Mod) handle(event module.Input) {
 	}
 	if m.drawerPage != drawerClosed {
 		if event.Event.Kind == scene.InputEventKeyDown && event.Event.Key == input.KeyEscape {
-			m.dismissDrawer()
+			if m.drawerPage == drawerWorkspace {
+				m.workspaceBack()
+			} else {
+				m.dismissDrawer()
+			}
 		}
 		return
 	}
@@ -364,6 +376,9 @@ func (m *Mod) handle(event module.Input) {
 		if event.Event.Kind == scene.InputEventKeyDown && event.Event.Key == input.KeyEscape {
 			m.setPicker(pickerClosed)
 		}
+		return
+	}
+	if m.activateWorkspaceLink(event) {
 		return
 	}
 	if event.Event.Kind == scene.InputEventKeyDown && event.Event.Key == input.KeyEscape && m.messageEditor != nil {
@@ -515,6 +530,10 @@ func (m *Mod) setDrawerOffset(offset float32) {
 }
 
 func (m *Mod) onClick(id string) {
+	if strings.HasPrefix(id, workspaceLinkPrefix) {
+		m.openWorkspaceLink(id)
+		return
+	}
 	if m.selection != nil {
 		switch id {
 		case "selection-copy":
@@ -529,7 +548,15 @@ func (m *Mod) onClick(id string) {
 	if m.historySwipe.suppressClick(id) || m.providerSwipe.suppressClick(id) {
 		return
 	}
+	if m.drawerPage == drawerWorkspace && strings.HasPrefix(id, "ws-") {
+		m.workspaceClick(id)
+		return
+	}
 	switch id {
+	case "open-workspace":
+		if !m.loadingDir && m.drawerPage == drawerHistory {
+			m.openWorkspace()
+		}
 	case "theme-toggle":
 		if !m.loadingDir {
 			m.settings.LightTheme = !m.settings.LightTheme
@@ -722,6 +749,7 @@ func (m *Mod) renderTheme() {
 		theme, icon, label = "light", "moon", m.tr("theme.dark")
 	}
 	m.node("app").SetAttribute("data-theme", theme)
+	host.SetLightTheme(m.settings.LightTheme)
 	m.node("theme-icon").SetAttribute("src", iconPrefix+icon)
 	button := m.node("theme-toggle")
 	button.SetAttribute("aria-label", label)
@@ -742,6 +770,7 @@ type drawerPage int
 const (
 	drawerClosed drawerPage = iota
 	drawerHistory
+	drawerWorkspace
 	drawerSettings
 	drawerProviders
 	drawerProviderForm
@@ -762,6 +791,13 @@ func (m *Mod) setPanel(open bool) {
 
 func (m *Mod) dismissDrawer() {
 	switch m.drawerPage {
+	case drawerWorkspace:
+		m.setDrawerOffset(0)
+		if m.workspace.form != "" || m.workspace.menuTrigger != "" || m.workspace.busy {
+			m.workspaceBack()
+		} else {
+			m.setDrawerPage(drawerClosed)
+		}
 	case drawerProviderForm:
 		if m.providerDraft.saving {
 			m.setDrawerOffset(0)
@@ -776,6 +812,12 @@ func (m *Mod) dismissDrawer() {
 }
 
 func (m *Mod) setDrawerPage(page drawerPage) {
+	if m.drawerPage == drawerWorkspace && page != drawerWorkspace {
+		m.closeWorkspaceMenu()
+		m.clearWorkspacePreview()
+		m.node("ws-list").Clear()
+		m.workspace = nil
+	}
 	if m.drawerPage == drawerProviders && page != drawerProviders {
 		m.resetProviderSwipe()
 	}
@@ -797,6 +839,7 @@ func (m *Mod) setDrawerPage(page drawerPage) {
 	} else {
 		m.node("drawer").RemoveAttribute("class")
 	}
+	m.node("workspace-page").SetHidden(page != drawerWorkspace)
 	m.node("history-page").SetHidden(page != drawerHistory)
 	m.node("drawer-scroll").SetHidden(page != drawerSettings)
 	m.node("providers-page").SetHidden(page != drawerProviders)
@@ -817,6 +860,8 @@ func (m *Mod) renderDrawerLabel() {
 	switch m.drawerPage {
 	case drawerClosed, drawerHistory:
 		key = "history.title"
+	case drawerWorkspace:
+		key = "workspace.title"
 	case drawerSettings:
 		key = "settings.title"
 	case drawerProviders:

@@ -23,7 +23,7 @@ button { cursor: pointer; padding: 0; }
 #app[data-chat-font-size="large"] .chat-font, #chat-font-large { font-size: 18px; }
 #app[data-chat-font-size="xl"] .chat-font, #chat-font-xl { font-size: 21px; }
 /* Bind retained message visuals to the scroll area before the first reply overflows. */
-#messages { flex: 1; min-height: 0; overflow-y: scroll; overflow-x: hidden; padding: 22px 16px 12px; scrollbar-width: thin; scrollbar-color: #343d50 transparent; }
+#messages { flex: 1; min-height: 0; overflow-y: scroll; overflow-x: hidden; padding: 22px 16px 12px; scrollbar-width: 4px; scrollbar-color: #343d50 transparent; }
 #empty { margin-top: 98px; text-align: center; color: #6f778b; font-size: 14px; line-height: 22px; }
 #empty-logo { display: block; width: 56px; height: 56px; margin: 0 auto 14px; }
 #empty .hint { margin-top: 6px; font-size: 12px; color: #555d70; }
@@ -118,6 +118,8 @@ button { cursor: pointer; padding: 0; }
 .markdown a { color: #aec8ff; text-decoration: underline; }
 .markdown hr { height: 1px; border: 0; background-color: #34415a; }
 .markdown code { padding: 1px 4px; border-radius: 4px; background-color: #0d1320; color: #bdd2ff; font-family: system-ui; font-size: .9em; }
+#transcript [data-workspace-path] { color: #aec8ff; text-decoration: underline; cursor: pointer; }
+#transcript [data-workspace-path]:focus-visible { outline: 2px solid #749aff; }
 .markdown pre, .markdown .table-scroll { max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: #475775 transparent; border: 1px solid #303d52; border-radius: 8px; }
 .markdown pre { padding: 9px 10px; background-color: #0d1320; white-space: pre; line-height: calc(1em + 5px); }
 .markdown pre code { padding: 0; background-color: transparent; }
@@ -261,7 +263,7 @@ button:disabled { opacity: .45; }
    touch drag as soon as a contact moves inside a scroll viewport, so a bar
    living inside the scroller could never close the sheet. */
 #drawer { position: absolute; left: 0; bottom: 0; width: 100%; height: 82%; padding: 6px 0 0; display: flex; flex-direction: column; background-color: #12151c; border-top: 1px solid #232836; border-radius: 22px 22px 0 0; }
-#drawer.history-drawer { width: 86%; max-width: 360px; height: 100%; padding: 6px 20px 0 0; border-top: 0; border-right: 1px solid #232836; border-radius: 0 16px 16px 0; }
+#drawer.history-drawer { width: 86%; max-width: 360px; height: 100%; padding: 6px 20px 0; border-top: 0; border-right: 1px solid #232836; border-radius: 0 16px 16px 0; }
 /* Scrolls but shows no bar: overflow-y keeps the content reachable while
    scrollbar-width: none drops both the gutter and the painted thumb. Touch
    panning and the wheel both still work. */
@@ -277,14 +279,14 @@ button:disabled { opacity: .45; }
 .drawer-icon-button { display: flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; border: 0; background-color: transparent; }
 .drawer-icon-button .icon { width: 24px; height: 24px; }
 #history-page { position: relative; display: flex; flex: 1; min-height: 0; flex-direction: column; }
-#history-head { flex: none; min-height: 44px; margin-bottom: 2px; padding: 0 10px 0 14px; }
+#history-head { flex: none; min-height: 44px; margin-bottom: 2px; padding-left: 4px; }
 #history-head h2 { font-size: 18px; letter-spacing: 0; }
-#history-search-box { display: flex; flex: none; align-items: center; gap: 8px; height: 36px; margin: 0 10px 3px; padding: 0 12px; border: 1px solid #303749; border-radius: 10px; background-color: #11151d; }
+#history-search-box { display: flex; flex: none; align-items: center; gap: 8px; height: 36px; margin-bottom: 3px; padding: 0 12px; border: 1px solid #303749; border-radius: 10px; background-color: #11151d; }
 #history-search-box .icon { width: 16px; height: 16px; flex: none; }
 #history-search { flex: 1; width: 100%; min-width: 0; height: 100%; padding: 0; border: 0; background-color: transparent; font-size: 14px; }
 #history-search::placeholder { color: #929bb1; }
 #history-search:focus-visible { outline: 2px solid #749aff; outline-offset: -2px; }
-#history-scroll { padding: 0 10px 12px; }
+#history-scroll { padding: 0 0 12px; }
 .history-group { margin-top: 12px; }
 .history-group-heading { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; padding: 0 3px; color: #c5cbdb; font-size: 14px; font-weight: 600; line-height: 21px; }
 .history-group-heading .icon { width: 16px; height: 16px; flex: none; }
@@ -306,7 +308,10 @@ button:disabled { opacity: .45; }
 .history-open:focus-visible, .history-delete:focus-visible { outline: 2px solid #749aff; outline-offset: -2px; }
 #history-empty, #history-status { padding: 20px 6px; text-align: center; color: #929bb1; font-size: 13px; }
 #history-status { color: #ffacae; }
-#history-footer { display: flex; flex: none; justify-content: space-between; align-items: center; padding: 6px 10px 10px; border-top: 1px solid #232836; }
+#history-footer { display: flex; flex: none; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid #232836; }
+#open-workspace { flex: 1; width: auto; min-width: 0; gap: 8px; padding: 0 10px; font-weight: 600; background-color: #1a1e28; }
+#history-footer button:hover, #history-footer button:active { background-color: #293246; }
+#workspace-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
 .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
 .field span { font-size: 12px; color: #79819a; }
 .field input { height: 38px; padding: 0 11px; border: 1px solid #272c3a; border-radius: 10px; background-color: #1a1e28; }
@@ -509,6 +514,7 @@ button:disabled { opacity: .45; }
 #app[data-theme="light"] .markdown blockquote { border-color: #8fa5c4; }
 #app[data-theme="light"] .markdown hr { background-color: #bdccdf; }
 #app[data-theme="light"] .markdown code, #app[data-theme="light"] .markdown pre { background-color: #f1f5fb; color: #24497f; }
+#app[data-theme="light"] #transcript [data-workspace-path] { color: #1c55bb; }
 #app[data-theme="light"] .markdown pre code { background-color: transparent; }
 #app[data-theme="light"] .markdown pre, #app[data-theme="light"] .markdown .table-scroll { border-color: #cbd7e7; scrollbar-color: #9aa9bd transparent; }
 #app[data-theme="light"] .markdown th, #app[data-theme="light"] .markdown td { border-color: #cbd7e7; }
@@ -516,7 +522,7 @@ button:disabled { opacity: .45; }
 #app[data-theme="light"] .markdown tbody tr:nth-child(even) { background-color: #f4f7fb; }
 
 #app[data-theme="light"] .icon { filter: brightness(.30); }
-#app[data-theme="light"] #theme-icon, #app[data-theme="light"] #send .icon,
+#app[data-theme="light"] #theme-icon, #app[data-theme="light"] #open-workspace .icon, #app[data-theme="light"] #send .icon,
 #app[data-theme="light"] #stop .icon,
 #app[data-theme="light"] #approval-icon[src="icon://shield-orange"] { filter: none; }
 #app[data-theme="light"] .menu-item, #app[data-theme="light"] #model-close,
@@ -526,7 +532,7 @@ button:disabled { opacity: .45; }
 #app[data-theme="light"] .provider-model, #app[data-theme="light"] .settings-form-status,
 #app[data-theme="light"] .entry .name { color: #24344c; }
 #app[data-theme="light"] #approval-allow-all > span { color: #a74400; }
-#app[data-theme="light"] .chip, #app[data-theme="light"] .history-group-list, #app[data-theme="light"] .history-open,
+#app[data-theme="light"] .chip, #app[data-theme="light"] .history-group-list, #app[data-theme="light"] .history-open, #app[data-theme="light"] #open-workspace,
 #app[data-theme="light"] .settings-list, #app[data-theme="light"] .settings-fields, #app[data-theme="light"] .provider-model-panel,
 #app[data-theme="light"] .settings-tabs,
 #app[data-theme="light"] .provider-row, #app[data-theme="light"] .entry, #app[data-theme="light"] #open-plugin-form,
@@ -551,6 +557,7 @@ button:disabled { opacity: .45; }
 #app[data-theme="light"] .tool:hover, #app[data-theme="light"] .menu-item:hover,
 #app[data-theme="light"] .picker-option:hover, #app[data-theme="light"] .picker-option:focus,
 #app[data-theme="light"] .icon-action:hover, #app[data-theme="light"] .history-open:hover,
+#app[data-theme="light"] #history-footer button:hover, #app[data-theme="light"] #history-footer button:active,
 #app[data-theme="light"] .ghost:hover, #app[data-theme="light"] #plugin-list .entry button:hover,
 #app[data-theme="light"] .settings-link:hover, #app[data-theme="light"] .settings-link:focus-visible,
 #app[data-theme="light"] .settings-link:active, #app[data-theme="light"] .settings-form-status,
@@ -593,6 +600,51 @@ button:disabled { opacity: .45; }
     animation: none;
   }
 }
+/* ---- workspace ---- */
+.ws-row span { pointer-events: none; }
+#workspace-page .drawer-heading { margin-bottom: 8px; gap: 4px; }
+#workspace-page .drawer-icon-button { width: 48px; height: 48px; border-radius: 12px; }
+#workspace-page .drawer-icon-button .icon { width: 21px; height: 21px; }
+#drawer #ws-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 19px; }
+#ws-status { margin: 0 14px 8px; }
+#ws-location { display: flex; align-items: center; gap: 9px; padding: 0 10px 0 14px; min-height: 54px; margin-bottom: 8px; border-radius: 13px; background-color: #1c2639; }
+#ws-path { flex: 1; min-width: 0; font-size: 13px; line-height: 19px; color: #c6d6ee; overflow-wrap: anywhere; padding: 8px 0; }
+.ws-link { display: flex; align-items: center; justify-content: center; flex: none; height: 48px; padding: 0 5px; border: 0; color: #a5c5ff; background-color: transparent; font-size: 13px; font-weight: 600; }
+#ws-load { width: 100%; }
+.ws-row { display: flex; align-items: center; border-bottom: 1px solid #282f40; }
+.ws-row:last-child { border-bottom: 0; }
+.ws-entry { display: flex; align-items: center; flex: 1; min-width: 0; height: 64px; gap: 12px; padding: 0 8px; background-color: transparent; text-align: left; border: 0; border-radius: 10px; }
+.ws-entry .icon { width: 26px; height: 26px; flex: none; }
+.ws-entry .history-title { font-size: 15px; line-height: 23px; }
+#ws-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 54px 20px; }
+#ws-empty .icon { width: 44px; height: 44px; margin-bottom: 6px; }
+#ws-empty-hint { color: #a6afc4; font-size: 13px; line-height: 20px; }
+#ws-info { margin: 0 0 16px; }
+#ws-preview { padding: 0 6px 10px; overflow-wrap: anywhere; line-height: 1.65; }
+#ws-text { white-space: pre-wrap; }
+#ws-image { display: block; width: 100%; height: 352px; object-fit: contain; border-radius: 10px; }
+#ws-menu-scrim { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 1; border: 0; background-color: transparent; }
+#ws-menu { position: absolute; right: 14px; z-index: 2; width: 216px; max-width: calc(100% - 28px); max-height: calc(100% - 16px); overflow-y: auto; padding: 6px; border-radius: 16px; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
+#ws-menu .menu-item { height: 48px; }
+#ws-menu .menu-item:focus-visible { outline: 2px solid #749aff; outline-offset: -2px; }
+#ws-delete { color: #ff999e; }
+#ws-question { margin: 12px 4px 18px; font-size: 16px; line-height: 24px; overflow-wrap: anywhere; }
+#ws-editor { display: block; width: 100%; height: 190px; border: 1px solid #353d50; background-color: #12151c; padding: 10px; border-radius: 10px; font-size: 15px; line-height: 22px; overflow-y: auto; }
+#ws-hint { margin-top: 10px; }
+#ws-footer button { flex: 1; min-width: 0; padding: 0 3px; font-size: 14px; }
+#ws-footer .settings-form-actions { gap: 6px; }
+#ws-footer .ws-action, .ws-entry:hover, #workspace-page .drawer-icon-button:hover,
+#workspace-page .drawer-icon-button[aria-expanded="true"] { background-color: #232e46; border: 0; color: #d6e5ff; }
+#ws-confirm.danger { background-color: #b22e3e; background-image: none; }
+#app[data-theme="light"] #ws-location, #app[data-theme="light"] #ws-footer .ws-action, #app[data-theme="light"] .ws-entry:hover,
+#app[data-theme="light"] #workspace-page .drawer-icon-button:hover,
+#app[data-theme="light"] #workspace-page .drawer-icon-button[aria-expanded="true"] { color: #194aab; background-color: #e8f0fc; }
+#app[data-theme="light"] #ws-path, #app[data-theme="light"] #ws-empty-hint { color: #465c7b; }
+#app[data-theme="light"] .ws-link { color: #2055b4; }
+#app[data-theme="light"] .ws-row { border-color: #d8e0eb; }
+#app[data-theme="light"] #ws-menu { background-color: #fff; box-shadow: 0 8px 24px rgba(23, 44, 75, .18); }
+#app[data-theme="light"] #ws-delete { color: #b22e3e; }
+#app[data-theme="light"] #ws-editor { background-color: #fff; border-color: #aebcd0; }
 </style>
 </head>
 <body>
@@ -712,8 +764,65 @@ button:disabled { opacity: .45; }
           <div id="history-status" role="status" hidden></div>
         </div>
         <div id="history-footer">
+          <button id="open-workspace" class="icon-action" type="button" aria-controls="workspace-page"><img class="icon" src="icon://folder" alt=""><span id="workspace-label"></span></button>
           <button id="open-settings" class="icon-action" type="button"><img class="icon" src="icon://settings" alt=""></button>
           <button id="theme-toggle" class="icon-action" type="button"><img id="theme-icon" class="icon" src="icon://sun" alt=""></button>
+        </div>
+      </div>
+      <div id="workspace-page" class="settings-form" hidden>
+        <div class="drawer-heading">
+          <button id="ws-back" class="drawer-icon-button" type="button"><img class="icon" src="icon://arrow-left" alt=""></button>
+          <h2 id="ws-title"></h2>
+          <button id="ws-refresh" class="drawer-icon-button" type="button"><img class="icon" src="icon://refresh" alt=""></button>
+          <button id="ws-options" class="drawer-icon-button" type="button" aria-controls="ws-menu" aria-expanded="false" hidden><img class="icon" src="icon://more" alt=""></button>
+        </div>
+        <div id="ws-status" class="settings-form-status" role="status" hidden></div>
+        <div id="ws-scroll" class="settings-form-scroll">
+          <div id="ws-browser">
+            <div id="ws-location">
+              <img class="icon" src="icon://folder" alt="">
+              <span id="ws-path"></span>
+              <button id="ws-reveal" type="button" class="ws-link"></button>
+            </div>
+            <div id="ws-list"></div>
+            <button id="ws-load" class="ws-link" type="button" hidden></button>
+            <div id="ws-empty" hidden>
+              <img class="icon" src="icon://folder" alt="">
+              <strong id="ws-empty-title"></strong>
+              <span id="ws-empty-hint"></span>
+            </div>
+          </div>
+          <div id="ws-preview" hidden>
+            <div id="ws-info" class="settings-detail"></div>
+            <img id="ws-image" hidden>
+            <div id="ws-text" hidden></div>
+            <div id="ws-markdown" class="markdown" hidden></div>
+          </div>
+          <div id="ws-form" hidden>
+            <div id="ws-question"></div>
+            <div id="ws-fields" class="settings-fields">
+              <label id="ws-name-field" class="field"><span id="ws-name-label"></span><input id="ws-name" type="text"></label>
+              <textarea id="ws-editor" rows="8" hidden></textarea>
+              <div id="ws-hint" class="settings-detail"></div>
+            </div>
+          </div>
+        </div>
+        <div id="ws-footer" class="settings-form-footer">
+          <div id="ws-tools" class="settings-form-actions">
+            <button id="ws-create" class="primary" type="button"></button>
+            <button id="ws-folder" class="ws-action" type="button"></button>
+            <button id="ws-import" class="ws-action" type="button"></button>
+          </div>
+          <div id="ws-file-tools" class="settings-form-actions" hidden>
+            <button id="ws-edit" class="ws-action" type="button"></button>
+            <button id="ws-toggle" class="ws-action" type="button"></button>
+            <button id="ws-pdf" class="primary" type="button"></button>
+            <button id="ws-save-as" class="ws-action" type="button"></button>
+          </div>
+          <div id="ws-form-tools" class="settings-form-actions" hidden>
+            <button id="ws-cancel" class="ws-action" type="button"></button>
+            <button id="ws-confirm" class="primary" type="button"></button>
+          </div>
         </div>
       </div>
       <div id="drawer-scroll" hidden>
@@ -934,6 +1043,15 @@ button:disabled { opacity: .45; }
         </div>
       </div>
     </div>
+    <button id="ws-menu-scrim" type="button" hidden></button>
+    <div id="ws-menu" class="settings-list" role="group" hidden>
+      <button id="ws-rename" class="menu-item" type="button"></button>
+      <button id="ws-copy" class="menu-item" type="button"></button>
+      <button id="ws-menu-pdf" class="menu-item" type="button"></button>
+      <button id="ws-download" class="menu-item" type="button" hidden></button>
+      <button id="ws-export" class="menu-item" type="button"></button>
+      <button id="ws-delete" class="menu-item" type="button"></button>
+    </div>
   </div>
 </div>
 
@@ -953,6 +1071,13 @@ button:disabled { opacity: .45; }
 <span id="tpl-model-capability" class="model-capability" hidden>
   <img id="capability-icon" alt="">
 </span>
+<div id="tpl-ws-row" class="ws-row" hidden>
+  <button id="ws-entry" type="button" class="ws-entry">
+    <img id="ws-icon" class="icon" alt="">
+    <span class="history-copy"><span id="ws-filename" class="history-title"></span><span id="ws-meta" class="history-preview"></span></span>
+  </button>
+  <button id="ws-more" class="drawer-icon-button" type="button" aria-controls="ws-menu" aria-expanded="false"><img class="icon" src="icon://more" alt=""></button>
+</div>
 <div id="tpl-history" class="history-item" hidden>
   <button id="history-open" class="history-open" type="button" aria-expanded="false" aria-keyshortcuts="Delete">
     <span class="history-copy">

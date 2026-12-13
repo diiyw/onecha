@@ -13,6 +13,27 @@ import (
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
+func TestStatusBarInsetKeepsControlsBelowSystemIcons(t *testing.T) {
+	h := newDragHarness(t)
+	h.click("back-history")
+	initialToolbar, initialHistory := h.top("toolbar"), h.top("history-head")
+	for _, insets := range []struct{ top, keyboard float32 }{
+		{0.04, 0}, {0.04, 0.4}, {0.06, 0}, {0, 0},
+	} {
+		if err := applyPageInsets(h.world, 900, insets.top, insets.keyboard); err != nil {
+			t.Fatal(err)
+		}
+		h.pump()
+		offset := 900 * insets.top
+		if h.top("app") != 0 || h.top("drawer") != 0 || h.top("settings-scrim") != 0 {
+			t.Fatal("backgrounds should extend behind the status bar")
+		}
+		if h.top("toolbar") != initialToolbar+offset || h.top("history-head") != initialHistory+offset {
+			t.Fatalf("insets %+v: toolbar at %v, history at %v", insets, h.top("toolbar"), h.top("history-head"))
+		}
+	}
+}
+
 func TestProviderSheetFollowsKeyboard(t *testing.T) {
 	h := newDragHarness(t)
 	h.click("settings-scrim")
@@ -32,7 +53,7 @@ func TestProviderSheetFollowsKeyboard(t *testing.T) {
 	h.world.InsertResource(&scene.InputFocus{Keyboard: field})
 	initialSheet, initialSave := bounds("drawer"), bounds("save-provider")
 	for _, overlap := range []float32{0.4, 0.5, 0, 0.4, 0} {
-		if err := resizePageForKeyboard(h.world, 900, overlap); err != nil {
+		if err := applyPageInsets(h.world, 900, 0, overlap); err != nil {
 			t.Fatal(err)
 		}
 		h.pump()

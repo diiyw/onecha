@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/module"
@@ -14,13 +16,22 @@ import (
 // so clicks and keys are silently dropped.
 type Main struct{}
 
-func resizePageForKeyboard(world *ecs.World, viewportHeight int, overlap float32) error {
+func applyPageInsets(world *ecs.World, viewportHeight int, top, overlap float32) error {
+	// Both insets are fractions of the full surface, even with the keyboard open.
+	topInset := float32(viewportHeight) * top
 	// A zero height makes the HTML surface follow the window again.
 	var height float32
 	if overlap > 0 {
 		height = max(1, float32(viewportHeight)*(1-overlap))
 	}
-	for _, surface := range world.Query[html.Surface]().All {
+	for page, surface := range world.Query[html.Surface]().All {
+		// Keep backgrounds and scrims edge-to-edge, moving only their content.
+		for _, id := range []string{"toolbar", "history-page"} {
+			node, _ := html.NodeByID(world, page, id)
+			node.SetAttribute("style", fmt.Sprintf("margin-top:%.2fpx", topInset))
+		}
+		picker, _ := html.NodeByID(world, page, "model-picker")
+		picker.SetAttribute("style", fmt.Sprintf("padding-top:%.2fpx", topInset+16))
 		if surface.Ref().Height != height {
 			surface.Mut().Height = height
 		}

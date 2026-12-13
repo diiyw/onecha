@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/module"
@@ -36,10 +37,36 @@ type conversation struct {
 	retry        *retryConfirmation
 	answer       int
 	roundStart   int
+	delta        strings.Builder
 	summary      contextSummary
 }
 
 const chatHistoryVersion = 2
+
+// Collapse whitespace only up to the visible title or preview. An answer may
+// contain thousands of lines that will never appear in the history drawer.
+func historyExcerpt(text string, limit int) string {
+	var out strings.Builder
+	space := false
+	for _, r := range text {
+		if unicode.IsSpace(r) {
+			space = out.Len() > 0
+			continue
+		}
+		if space && limit > 0 {
+			out.WriteByte(' ')
+			limit--
+			space = false
+		}
+		if limit == 0 {
+			out.WriteRune('…')
+			break
+		}
+		out.WriteRune(r)
+		limit--
+	}
+	return out.String()
+}
 
 // Each timeline part gets a JSONL record in display order and shares the ID
 // of its parent message.
@@ -64,11 +91,7 @@ type chatRecord struct {
 func (c *conversation) title(language uiLanguage) string {
 	for _, msg := range c.Messages {
 		if msg.Role == "user" {
-			if title := strings.Join(strings.Fields(msg.Text), " "); title != "" {
-				runes := []rune(title)
-				if len(runes) > 40 {
-					return string(runes[:40]) + "…"
-				}
+			if title := historyExcerpt(msg.Text, 40); title != "" {
 				return title
 			}
 			if len(msg.Files) > 0 {
@@ -235,32 +258,41 @@ func legacyToolNotice(text string) (toolActivity, bool) {
 	return toolActivity{Name: name, Status: status, Output: output}, true
 }
 
-func (chat *conversation) records() []chatRecord {
-	records := []chatRecord{{
+func (chat *conversation) writeRecords(encoder *json.Encoder) error {
+	record := chatRecord{
 		Type: "meta", Version: chatHistoryVersion, Updated: chat.Updated,
 		Draft: chat.draft, PendingFiles: chat.pending, Summary: chat.summary,
-	}}
+	}
+	if err := encoder.Encode(&record); err != nil {
+		return err
+	}
 	for index, msg := range chat.Messages {
 		id := strconv.Itoa(index)
-		for _, part := range msg.Parts {
+		for i := range msg.Parts {
+			part := &msg.Parts[i]
 			if part.kind == partReasoning && strings.TrimSpace(part.text) == "" {
 				continue
 			}
 			if part.kind == partCompaction && part.text == string(compactionRunning) {
 				continue
 			}
-			record := chatRecord{Type: part.kind, ID: id, Text: part.text}
+			record = chatRecord{Type: part.kind, ID: id, Text: part.text}
 			if part.kind == partTool {
 				record.Tool = &part.tool
 			}
-			records = append(records, record)
+			if err := encoder.Encode(&record); err != nil {
+				return err
+			}
 		}
-		records = append(records, chatRecord{
+		record = chatRecord{
 			Type: "message", ID: id, Resource: msg.Resource, Role: msg.Role, Text: msg.Text,
 			Files: msg.Files, Error: msg.Error, ToolSummary: msg.toolSummary,
-		})
+		}
+		if err := encoder.Encode(&record); err != nil {
+			return err
+		}
 	}
-	return records
+	return nil
 }
 
 func (s *store) saveChat(chat *conversation) error {
@@ -276,12 +308,14 @@ func (s *store) saveChat(chat *conversation) error {
 		return err
 	}
 	defer os.Remove(file.Name())
-	encoder := json.NewEncoder(file)
-	for _, record := range chat.records() {
-		if err := encoder.Encode(record); err != nil {
-			file.Close()
-			return err
-		}
+	writer := bufio.NewWriter(file)
+	if err := chat.writeRecords(json.NewEncoder(writer)); err != nil {
+		file.Close()
+		return err
+	}
+	if err := writer.Flush(); err != nil {
+		file.Close()
+		return err
 	}
 	closeErr := file.Close()
 	if closeErr != nil {
@@ -438,13 +472,8 @@ func (c *conversation) historyPreview(language uiLanguage) string {
 				return language.text("history.code")
 			}
 		}
-		text = strings.Join(strings.Fields(text), " ")
-		if text != "" {
-			runes := []rune(text)
-			if len(runes) > 120 {
-				return string(runes[:120]) + "…"
-			}
-			return text
+		if preview := historyExcerpt(text, 120); preview != "" {
+			return preview
 		}
 		if len(msg.Files) > 0 {
 			return msg.Files[0].Name

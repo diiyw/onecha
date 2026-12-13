@@ -10,7 +10,6 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -22,6 +21,7 @@ import (
 
 const maxResourceBytes = 1 << 20
 const maxSkillBytes = 1 << 20
+const editSavedPrefix = "已保存 "
 
 // Each turn owns a snapshot and its MCP connections. Workers never read the UI's
 // mutable settings or discovery maps.
@@ -31,6 +31,7 @@ type toolRuntime struct {
 	plugins               []Plugin
 	status                map[string]string
 	fileRoots, skillRoots []string
+	workspaceErr          error
 	clients               map[string]*mcpClient
 	approve               func(context.Context, string) error
 }
@@ -44,15 +45,13 @@ func (m *Mod) toolRuntime() *toolRuntime {
 	if m.store != nil {
 		r.skillRoots = append(r.skillRoots, filepath.Join(filepath.Dir(m.store.path), "skills"))
 	}
-	if len(r.fileRoots) == 0 {
-		root, err := os.Getwd()
-		if mobileHost() && m.store != nil {
-			root = filepath.Dir(m.store.path)
-			err = nil
-		}
-		if err == nil {
-			r.fileRoots = []string{root}
-		}
+	if dir, err := m.workspaceDir(); err != nil {
+		r.fileRoots = nil
+		r.workspaceErr = err
+	} else if len(r.fileRoots) == 0 {
+		r.fileRoots = []string{dir}
+	} else {
+		r.fileRoots[0] = dir
 	}
 	for i := range r.plugins {
 		p := &r.plugins[i]
@@ -309,7 +308,7 @@ func (r *toolRuntime) call(ctx context.Context, t tool, args json.RawMessage) (s
 		if err := editRootFile(r.fileRoots, input.Path, input.Changes); err != nil {
 			return "", err
 		}
-		return "已保存 " + input.Path, nil
+		return editSavedPrefix + input.Path, nil
 	case "shell":
 		var input shellRequest
 		if err := json.Unmarshal(args, &input); err != nil {
@@ -320,7 +319,10 @@ func (r *toolRuntime) call(ctx context.Context, t tool, args json.RawMessage) (s
 				return "", err
 			}
 		}
-		return input.run(ctx)
+		if r.workspaceErr != nil {
+			return "", r.workspaceErr
+		}
+		return input.run(ctx, r.fileRoots)
 	}
 	if t.Plugin != nil {
 		if r.approve != nil && t.Plugin.Script.privileged() {
@@ -330,6 +332,9 @@ func (r *toolRuntime) call(ctx context.Context, t tool, args json.RawMessage) (s
 		}
 		if err := validateArguments(t.Schema, args); err != nil {
 			return "", err
+		}
+		if r.workspaceErr != nil && t.Plugin.Script.Permissions.Shell {
+			return "", r.workspaceErr
 		}
 		return invokePlugin(ctx, t, r.fileRoots, args)
 	}

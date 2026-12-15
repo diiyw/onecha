@@ -31,12 +31,13 @@ const thumbPrefix = "attachment://"
 const emojiPrefix = "emoji://"
 const logoPrefix = "provider://"
 
-// The largest preview is a 96 CSS pixel square. Keep up to four device
-// pixels per CSS pixel for high-density displays.
+// User attachments occupy a 96 CSS pixel square. Generated images have
+// larger previews and keep their entire frame.
 const thumbnailSize = 96 * 4
 
 type thumbnail struct {
 	id      string
+	contain bool
 	data    []byte
 	pixels  *image.RGBA
 	texture *graphics.Texture
@@ -120,18 +121,18 @@ func (images *attachmentImages) ResolveHTMLImage(source string, width, height fl
 	return nil, true
 }
 
-func (images *attachmentImages) request(id string, data []byte) {
+func (images *attachmentImages) request(id string, data []byte, contain bool) {
 	if _, known := images.previews[id]; known {
 		return
 	}
-	preview := &thumbnail{id: id, data: data}
+	preview := &thumbnail{id: id, data: data, contain: contain}
 	images.previews[id] = preview
 	images.queue = append(images.queue, preview)
 	images.decodeNext()
 }
 
 // Only one original image is decoded at a time. The render thread owns the
-// queue and textures. The worker hands back just the cropped preview.
+// queue and textures. The worker hands back just the preview.
 func (images *attachmentImages) decodeNext() {
 	if images.decoding || len(images.queue) == 0 {
 		return
@@ -143,18 +144,26 @@ func (images *attachmentImages) decodeNext() {
 	data := preview.data
 	preview.data = nil
 	go func() {
-		preview.pixels = decodeThumbnail(data)
+		preview.pixels = decodeThumbnail(data, preview.contain)
 		images.submit(workerResult{kind: "thumbnail", thumbnail: preview})
 	}()
 }
 
-func decodeThumbnail(data []byte) *image.RGBA {
+func decodeThumbnail(data []byte, contain bool) *image.RGBA {
 	source, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil
 	}
-	// Both the composer and transcript use centered, square object-fit: cover.
 	bounds := source.Bounds()
+	if contain {
+		w, h := bounds.Dx(), bounds.Dy()
+		if side := max(w, h); side > 768 {
+			w, h = max(1, w*768/side), max(1, h*768/side)
+		}
+		preview := image.NewRGBA(image.Rect(0, 0, w, h))
+		draw.ApproxBiLinear.Scale(preview, preview.Bounds(), source, bounds, draw.Src, nil)
+		return preview
+	}
 	side := min(bounds.Dx(), bounds.Dy())
 	if side == 0 {
 		return nil
@@ -167,15 +176,19 @@ func decodeThumbnail(data []byte) *image.RGBA {
 	return preview
 }
 
+func (images *attachmentImages) setPreview(id string, pixels *image.RGBA) {
+	images.previews[id] = &thumbnail{id: id, texture: graphics.TextureFromOwnedImage(pixels, graphics.TextureOptions{
+		SRGB: true, Usage: graphics.ResourceUsageDefault,
+	})}
+}
+
 func (images *attachmentImages) finish(preview *thumbnail) bool {
 	images.decoding = false
 	pixels := preview.pixels
 	preview.pixels = nil
 	updated := images.previews[preview.id] == preview && pixels != nil
 	if updated {
-		preview.texture = graphics.TextureFromOwnedImage(pixels, graphics.TextureOptions{
-			SRGB: true, Usage: graphics.ResourceUsageDefault,
-		})
+		images.setPreview(preview.id, pixels)
 	}
 	images.decodeNext()
 	return updated

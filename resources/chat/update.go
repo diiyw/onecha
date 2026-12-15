@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -22,7 +23,11 @@ import (
 var appVersion = "dev"
 var releaseRepo = "diiyw/onecha"
 
-const maxUpdateBytes = 512 << 20
+const (
+	updateEndpoint   = "https://omu.diiyw.com/api/update"
+	maxUpdateBytes   = 512 << 20
+	maxMetadataBytes = 64 << 10
+)
 
 var releaseVersionPattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)$`)
 
@@ -43,13 +48,12 @@ type updateAsset struct {
 	Size   int64  `json:"size"`
 }
 
-func (a updateAsset) valid(name string) bool {
-	return a.Name == name && a.Size > 0 && a.Size <= maxUpdateBytes && validUpdateHash(a.SHA256)
-}
-
 func validUpdateHash(hash string) bool {
+	if len(hash) != 64 {
+		return false
+	}
 	_, err := hex.DecodeString(hash)
-	return len(hash) == 64 && err == nil
+	return err == nil
 }
 
 type updatePatch struct {
@@ -57,7 +61,7 @@ type updatePatch struct {
 	BaseSHA256 string `json:"base_sha256"`
 }
 
-type appRelease struct {
+type releaseManifest struct {
 	Version        string                 `json:"version"`
 	Android        updateAsset            `json:"android"`
 	AndroidPatches map[string]updatePatch `json:"android_patches"`
@@ -65,20 +69,49 @@ type appRelease struct {
 	IOSUpdateURL   string                 `json:"ios_update_url"`
 }
 
+type releaseAsset struct {
+	updateAsset
+	DownloadURL string `json:"downloadUrl"`
+}
+
+type appRelease struct {
+	Repo            string         `json:"repo"`
+	Tag             string         `json:"tag"`
+	Version         string         `json:"latestVersion"`
+	UpdateAvailable *bool          `json:"updateAvailable"`
+	Assets          []releaseAsset `json:"assets"`
+	manifest        releaseManifest
+}
+
+func (r appRelease) newerThan(current string) bool {
+	return (r.UpdateAvailable == nil || *r.UpdateAvailable) &&
+		releaseVersionCode(r.Version) > max(1, releaseVersionCode(current))
+}
+
 func (r appRelease) pageURL() string {
 	return "https://github.com/" + releaseRepo + "/releases/tag/v" + r.Version
 }
 
-func (r appRelease) assetURL(name string) string {
-	return "https://github.com/" + releaseRepo + "/releases/download/v" + r.Version + "/" + name
+func (r appRelease) asset(name string) releaseAsset {
+	for _, asset := range r.Assets {
+		if asset.Name == name {
+			return asset
+		}
+	}
+	return releaseAsset{}
+}
+
+func (a releaseAsset) downloadable() bool {
+	target, err := url.Parse(a.DownloadURL)
+	return err == nil && secureUpdateURL(target) && a.Size > 0 && a.Size <= maxUpdateBytes && validUpdateHash(a.SHA256)
 }
 
 func (r appRelease) iosURL() string {
-	if target, err := url.Parse(r.IOSUpdateURL); err == nil && secureUpdateURL(target) {
+	if target, err := url.Parse(r.manifest.IOSUpdateURL); err == nil && secureUpdateURL(target) {
 		return target.String()
 	}
-	if r.IOSOTA {
-		return "itms-services://?action=download-manifest&url=" + url.QueryEscape(r.assetURL("onecha-ios.plist"))
+	if plist := r.asset("onecha-ios.plist"); r.manifest.IOSOTA && plist.downloadable() {
+		return "itms-services://?action=download-manifest&url=" + url.QueryEscape(plist.DownloadURL)
 	}
 	return r.pageURL()
 }
@@ -87,7 +120,7 @@ func secureUpdateURL(target *url.URL) bool {
 	return target.Scheme == "https" && target.Hostname() != "" && target.User == nil
 }
 
-func fetchAppRelease(ctx context.Context, client *http.Client, endpoint string) (*appRelease, error) {
+func fetchUpdateData(ctx context.Context, client *http.Client, endpoint string) ([]byte, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
@@ -103,20 +136,50 @@ func fetchAppRelease(ctx context.Context, client *http.Client, endpoint string) 
 	if response.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("HTTP %d", response.StatusCode)
 	}
-	const limit = 64 << 10
-	data, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
-	if err != nil {
+	data, err := io.ReadAll(io.LimitReader(response.Body, maxMetadataBytes+1))
+	if len(data) > maxMetadataBytes {
+		return nil, errors.New("release metadata too large")
+	}
+	return data, err
+}
+
+func fetchAppRelease(ctx context.Context, client *http.Client, endpoint, current string) (*appRelease, error) {
+	query := url.Values{"repo": {releaseRepo}}
+	if releaseVersionCode(current) != 0 {
+		query.Set("current", current)
+	}
+	data, err := fetchUpdateData(ctx, client, endpoint+"?"+query.Encode())
+	if err != nil || data == nil {
 		return nil, err
 	}
 	var release appRelease
-	if len(data) > limit || json.Unmarshal(data, &release) != nil || releaseVersionCode(release.Version) == 0 {
+	if json.Unmarshal(data, &release) != nil || releaseVersionCode(release.Version) == 0 ||
+		release.Repo != releaseRepo || release.Tag != "v"+release.Version {
 		return nil, errors.New("invalid release metadata")
+	}
+
+	// Only update.json carries patch base hashes and iOS distribution settings.
+	manifest := release.asset("update.json")
+	if !release.newerThan(current) || manifest.Name == "" {
+		return &release, nil
+	}
+	if !manifest.downloadable() || manifest.Size > maxMetadataBytes {
+		return nil, errors.New("invalid update.json metadata")
+	}
+	data, err = fetchUpdateData(ctx, client, manifest.DownloadURL)
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) != manifest.Size || fmt.Sprintf("%x", sha256.Sum256(data)) != manifest.SHA256 ||
+		json.Unmarshal(data, &release.manifest) != nil || release.manifest.Version != release.Version {
+		return nil, errors.New("invalid update.json")
 	}
 	return &release, nil
 }
 
 func (r appRelease) androidCommand(currentVersion string) (string, error) {
-	if !r.Android.valid("onecha.apk") {
+	apk := r.asset("onecha.apk")
+	if !apk.downloadable() || (r.manifest.Version != "" && apk.updateAsset != r.manifest.Android) {
 		return "", errors.New("invalid APK metadata")
 	}
 	type download struct {
@@ -130,13 +193,15 @@ func (r appRelease) androidCommand(currentVersion string) (string, error) {
 		BaseSHA256 string    `json:"base_sha256,omitempty"`
 	}{
 		Version: r.Version,
-		APK:     download{r.assetURL(r.Android.Name), r.Android},
+		APK:     download{apk.DownloadURL, apk.updateAsset},
 	}
-	patch := r.AndroidPatches[currentVersion]
 	name := "onecha-android-v" + currentVersion + "-to-v" + r.Version + ".hdiff"
-	if patch.valid(name) && patch.Size < r.Android.Size && validUpdateHash(patch.BaseSHA256) {
-		command.Patch = &download{r.assetURL(patch.Name), patch.updateAsset}
-		command.BaseSHA256 = patch.BaseSHA256
+	patch := r.asset(name)
+	expected := r.manifest.AndroidPatches[currentVersion]
+	if patch.downloadable() && patch.Size < apk.Size &&
+		patch.updateAsset == expected.updateAsset && validUpdateHash(expected.BaseSHA256) {
+		command.Patch = &download{patch.DownloadURL, patch.updateAsset}
+		command.BaseSHA256 = expected.BaseSHA256
 	}
 	data, err := json.Marshal(command)
 	return string(data), err
@@ -165,8 +230,7 @@ func (m *Mod) checkUpdate() {
 			}
 			return nil
 		}}
-		endpoint := "https://github.com/" + releaseRepo + "/releases/latest/download/update.json"
-		release, err := fetchAppRelease(ctx, client, endpoint)
+		release, err := fetchAppRelease(ctx, client, updateEndpoint, appVersion)
 		m.submit(workerResult{kind: "update-check", update: release, err: err})
 	}()
 }
@@ -180,7 +244,7 @@ func (m *Mod) finishUpdateCheck(release *appRelease, err error) {
 		m.updates.err = err
 	case release == nil:
 		m.updates.status = "about.noRelease"
-	case releaseVersionCode(release.Version) > max(1, releaseVersionCode(appVersion)):
+	case release.newerThan(appVersion):
 		m.updates.release = release
 		m.updates.status = "about.available"
 	}

@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/diiyw/onecha/resources/chat/host"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/scene"
@@ -79,6 +80,7 @@ type chatRecord struct {
 	Draft        string         `json:"draft,omitempty"`
 	PendingFiles []attachment   `json:"pendingFiles,omitempty"`
 	Role         string         `json:"role,omitempty"`
+	ImageMode    bool           `json:"imageMode,omitempty"`
 	Text         string         `json:"text,omitempty"`
 	Tool         *toolActivity  `json:"tool,omitempty"`
 	Tools        []toolActivity `json:"tools,omitempty"` // Version 1.
@@ -216,7 +218,7 @@ func (s *store) loadChat(id, path string) (*conversation, error) {
 			messageIDs[record.ID] = len(chat.Messages)
 			msg := message{
 				Resource: record.Resource, Role: record.Role, Text: record.Text, Files: record.Files,
-				Error: record.Error, toolSummary: record.ToolSummary,
+				Error: record.Error, toolSummary: record.ToolSummary, ImageMode: record.ImageMode,
 			}
 			for _, activity := range record.Tools {
 				msg.Parts = append(msg.Parts, messagePart{kind: partTool, tool: activity})
@@ -286,7 +288,7 @@ func (chat *conversation) writeRecords(encoder *json.Encoder) error {
 		}
 		record = chatRecord{
 			Type: "message", ID: id, Resource: msg.Resource, Role: msg.Role, Text: msg.Text,
-			Files: msg.Files, Error: msg.Error, ToolSummary: msg.toolSummary,
+			Files: msg.Files, Error: msg.Error, ToolSummary: msg.toolSummary, ImageMode: msg.ImageMode,
 		}
 		if err := encoder.Encode(&record); err != nil {
 			return err
@@ -356,7 +358,7 @@ func (m *Mod) recordTurn(chat *conversation) {
 			}
 		}
 	}
-	chat.Updated = time.Now()
+	chat.Updated = host.Now()
 	m.chats = append([]*conversation{chat}, m.chats...)
 	m.saveChat(chat)
 }
@@ -365,6 +367,21 @@ func (m *Mod) clearHistoryRows() {
 	for _, group := range []string{"today", "yesterday", "earlier"} {
 		m.node("history-" + group).SetHidden(true)
 		m.node("history-" + group + "-list").Clear()
+	}
+}
+
+func (m *Mod) refreshHistoryDate() {
+	if m.drawerPage != drawerHistory {
+		return
+	}
+	now := time.Now()
+	if now.Before(m.historyNextCheck) {
+		return
+	}
+	m.historyNextCheck = now.Add(time.Second)
+	zone := host.SystemTimeZone()
+	if zone != m.historyZone || calendarDay(zone.Local(now)) != m.historyDay {
+		m.renderHistory()
 	}
 }
 
@@ -382,8 +399,8 @@ func (m *Mod) renderHistory() {
 	}
 	m.resetHistorySwipe()
 	m.clearHistoryRows()
-	now := time.Now()
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	m.historyZone = host.SystemTimeZone()
+	m.historyDay = calendarDay(m.historyZone.Local(time.Now()))
 	query := m.historyQuery
 	found := false
 	for _, c := range m.chats {
@@ -392,7 +409,7 @@ func (m *Mod) renderHistory() {
 			continue
 		}
 		found = true
-		group, timestamp := historyDate(c.Updated.In(today.Location()), today, m.settings.Language)
+		group, timestamp := historyDate(m.historyZone.Local(c.Updated), m.historyDay, m.settings.Language)
 		row := m.template("tpl-history").Clone()
 		row.SetAttribute("id", "history-row-"+c.id)
 		open := m.child(row, "history-open")
@@ -427,19 +444,27 @@ func (m *Mod) renderHistory() {
 	}
 }
 
+// Use UTC only for arithmetic on the already-local year, month and day.
+// A local midnight (or the same hour yesterday) may not exist during DST.
+func calendarDay(t time.Time) time.Time {
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
+
 func historyDate(updated, today time.Time, language uiLanguage) (group, label string) {
-	switch {
-	case updated.IsZero():
+	if updated.IsZero() {
 		return "earlier", ""
-	case !updated.Before(today):
-		return "today", updated.Format("15:04")
-	case !updated.Before(today.AddDate(0, 0, -1)):
-		return "yesterday", language.text("history.yesterdayAt", updated.Format("15:04"))
-	case updated.Year() == today.Year():
-		return "earlier", updated.Format(language.text("history.date"))
-	default:
-		return "earlier", updated.Format(language.text("history.dateWithYear"))
 	}
+	switch calendarDay(updated) {
+	case today:
+		return "today", updated.Format("15:04")
+	case today.AddDate(0, 0, -1):
+		return "yesterday", language.text("history.yesterdayAt", updated.Format("15:04"))
+	}
+	if updated.Year() == today.Year() {
+		return "earlier", updated.Format(language.text("history.date"))
+	}
+	return "earlier", updated.Format(language.text("history.dateWithYear"))
 }
 
 func (c *conversation) matchesHistory(query string) bool {

@@ -39,6 +39,13 @@ func (m *Mod) sendUserMessage(user message, edit *messageEditor) {
 		m.showSendError(edit, "chat.keyUnavailable")
 		return
 	}
+	user.ImageMode = channel.imageMode()
+	if user.ImageMode {
+		if key := validateImagePrompt(channel.Model, user); key != "" {
+			m.showSendError(edit, key)
+			return
+		}
+	}
 	chat := m.active
 	if edit != nil {
 		if chat.cancel != nil {
@@ -67,17 +74,10 @@ func (m *Mod) sendUserMessage(user message, edit *messageEditor) {
 		m.appendMessage(user, historyEnd, false)
 	}
 	m.recordTurn(chat)
-	completion := completionContext{
-		system:     buildMessages(nil, m.systemPrompts()),
-		history:    buildMessages(chat.Messages[chat.summary.Through:historyEnd], nil),
-		current:    []chatMessage{encodeMessage(user)},
-		historyEnd: historyEnd,
-		checkpoint: chat.summary,
+	answer := message{Role: "assistant", ImageMode: user.ImageMode}
+	if !user.ImageMode {
+		answer.Parts = []messagePart{{kind: partReasoning, thinking: true}}
 	}
-	for i := range completion.history {
-		completion.history[i].historyIndex += chat.summary.Through
-	}
-	answer := message{Role: "assistant", Parts: []messagePart{{kind: partReasoning, thinking: true}}}
 	chat.answer = len(chat.Messages)
 	chat.roundStart = 0
 	chat.Messages = append(chat.Messages, answer)
@@ -93,6 +93,29 @@ func (m *Mod) sendUserMessage(user message, edit *messageEditor) {
 		m.submit(result)
 	}
 	m.updateComposer()
+	if user.ImageMode {
+		// Retrying a generation after an ambiguous network failure can
+		// create and bill for another image.
+		go func() {
+			files, text, err := m.llm.generateImages(ctx, channel.ProviderConfig, apiKey, user)
+			if ctx.Err() != nil {
+				report(workerResult{kind: "done", stopped: true})
+				return
+			}
+			report(workerResult{kind: "done", generated: files, text: text, err: err})
+		}()
+		return
+	}
+	completion := completionContext{
+		system:     buildMessages(nil, m.systemPrompts()),
+		history:    buildMessages(chat.Messages[chat.summary.Through:historyEnd], nil),
+		current:    []chatMessage{encodeMessage(user)},
+		historyEnd: historyEnd,
+		checkpoint: chat.summary,
+	}
+	for i := range completion.history {
+		completion.history[i].historyIndex += chat.summary.Through
+	}
 	r := m.toolRuntime()
 	r.approve = func(ctx context.Context, detail string) error { return m.confirmTool(ctx, detail, report) }
 	go m.runCompletion(ctx, apiKey, completion, channel.ProviderConfig, channel.Compaction[channel.Model], r, report)
@@ -247,7 +270,7 @@ func (m *Mod) pick(image bool) {
 }
 
 const defaultSystemPrompt = `你是 OneCha 的助手。需要读取文件、查询当前信息、核实数据或执行操作时，如果有合适的工具，先调用工具，再根据结果推进任务。若用户要求执行操作，请在授权范围内实际执行。
-如果不确定有哪些可用工具或技能，调用 list 查找，然后选用与任务相关的工具。用户可以从「工作空间」查看你生成的文件。默认用相对路径保存到工作空间，告知用户文件名。读取文件用 use 的 file:// 资源。修改文件前先读取相关片段，再用 edit 提交一个文件中的旧文本和替换文本。旧文本必须在原文件中唯一匹配，必要时带上相邻内容。
+如果不确定有哪些可用工具或技能，调用 list 查找，然后选用与任务相关的工具。用户可以从「工作空间」查看你生成的文件。默认用相对路径保存到工作空间，告知用户文件名。文件操作通过 use 的 fs:// 资源完成。修改前先用 fs://grep 或 fs://read 定位原文，再用 fs://write 提交差异。新建文件用 fs://create。
 根据工具结果继续处理，直到完成任务或遇到无法解决的阻碍。如果调用失败，先看错误信息，能修正参数或改用其他合适工具时继续尝试。最终答复应如实说明已完成和已验证的事项。
 能够直接回答、且无需工具查验的问题，直接回答。`
 
@@ -270,29 +293,18 @@ func (m *Mod) enabledTools() map[string]tool {
 			Schema:      json.RawMessage(`{"type":"object","properties":{"refresh":{"type":"boolean","description":"重新发现本轮的 MCP 工具"}},"additionalProperties":false}`),
 		},
 		"use": {
-			Name:        "use",
-			Builtin:     "use",
-			Description: "调用工具用 mcp://服务/工具 或 plugin://插件/工具，查询字符串传参。读取技能用 skill://名称。读取文件用 file://文件名/，可加 ?line=1-10 或 ?offset=355-655。HTTP(S) 默认 GET，POST 可传 headers 和 body。",
-			Schema:      json.RawMessage(`{"type":"object","properties":{"uri":{"type":"string"},"method":{"type":"string","enum":["GET","POST"]},"headers":{"type":"object","additionalProperties":{"type":"string"}},"body":{"type":"string"}},"required":["uri"]}`),
-		},
-		"edit": {
-			Name:        "edit",
-			Builtin:     "edit",
-			Description: "按差异修改允许目录内的单个文本文件。每个 oldText 必须在原文件中精确匹配一次，各处修改不能重叠。newText 为空表示删除。创建文件或编辑空文件时，提交一处 oldText 为空的修改。",
-			Schema: json.RawMessage(`{
-				"type":"object",
-				"properties":{
-					"path":{"type":"string","minLength":1},
-					"changes":{"type":"array","minItems":1,"items":{
-						"type":"object",
-						"properties":{"oldText":{"type":"string"},"newText":{"type":"string"}},
-						"required":["oldText","newText"],
-						"additionalProperties":false
-					}}
-				},
-				"required":["path","changes"],
-				"additionalProperties":false
-			}`),
+			Name:    "use",
+			Builtin: "use",
+			Description: `调用工具用 mcp://服务/工具 或 plugin://插件/工具，查询字符串传参。读取技能用 skill://名称。HTTP(S) 默认 GET，POST 可传 headers 和 body。
+文件操作的 uri（查询参数值须 URL 编码，尤其是 &、+、#、%、换行）：
+fs://stat?file=路径 返回 JSON 文件信息，包括字节数 size、总行数 totalLines、修改时间 modifiedAt 和权限 mode。
+fs://read?file=路径 读取全文，可加 &lines=100,200（从 1 开始，含首尾）。
+fs://grep?file=路径&keyword=关键词 按字面搜索，区分大小写，返回行号和原文。
+fs://create?file=路径&diff=补丁 新建文件，从空内容开始，例 fs://create?file=a.txt&diff=@@%20-0,0%20%2B1%20@@%0A%2Bhello%0A。diff= 创建空文件。
+fs://write?file=路径&diff=补丁 修改已有文件。两者都用 URL 编码的单文件 UTF-8 unified diff，允许省略文件头。每块以 @@ -旧行号,行数 +新行号,行数 @@ 开头，逐行用空格、-、+ 表示上下文、删除、新增。行号、行数及原文须准确，+ 编码为 %2B，换行为 %0A。
+fs://move?src=原路径&dst=新路径 在同一授权目录内移动或重命名，不覆盖。
+fs://delete?file=路径 删除单个文件。`,
+			Schema: json.RawMessage(`{"type":"object","properties":{"uri":{"type":"string"},"method":{"type":"string","enum":["GET","POST"]},"headers":{"type":"object","additionalProperties":{"type":"string"}},"body":{"type":"string"}},"required":["uri"]}`),
 		},
 		"shell": {
 			Name:        "shell",

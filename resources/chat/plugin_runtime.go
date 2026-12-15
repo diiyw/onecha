@@ -179,7 +179,7 @@ func evaluatePlugin(ctx context.Context, job pluginJob) (string, error) {
 		perm := script.Permissions
 		switch {
 		case op == "read" && perm.Read:
-			return (&toolRuntime{fileRoots: job.Roots}).readFile(ctx, &url.URL{Path: path})
+			return readRootFile(ctx, job.Roots, path, "", "")
 		case op == "write" && perm.Write:
 			return nil, writeRootFile(job.Roots, path, data)
 		case op == "shell" && perm.Shell:

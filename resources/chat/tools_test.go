@@ -42,14 +42,19 @@ func TestToolLabels(t *testing.T) {
 		want  string
 	}{
 		{tool{Builtin: "shell", Name: "shell"}, `{"command":"pwd"}`, "Shell"},
-		{tool{Builtin: "edit", Name: "edit"}, `{"path":"note.txt","changes":[{"oldText":"old","newText":"updated"}]}`, "编辑文件"},
 		{pluginTool, `{}`, "笔记插件 · lookup"},
 		{mcpTool, `{}`, "天气服务 · lookup"},
 		{use, `{"uri":"plugin://notes/lookup?id=1"}`, "笔记插件 · lookup"},
 		{use, `{"uri":"mcp://天气服务/lookup?id=1"}`, "天气服务 · lookup"},
 		{use, `{"uri":"mcp://missing/lookup"}`, "MCP 调用"},
 		{use, `{"uri":"https://example.com/"}`, "网络请求"},
-		{use, `{"uri":"file://note.txt/?line=1-3"}`, "读取文件"},
+		{use, `{"uri":"fs://stat?file=note.txt"}`, "查看文件信息"},
+		{use, `{"uri":"fs://read?file=note.txt&lines=1,3"}`, "读取文件"},
+		{use, `{"uri":"fs://grep?file=note.txt&keyword=test"}`, "搜索文件内容"},
+		{use, `{"uri":"fs://write?file=note.txt&diff=..."}`, "写入文件"},
+		{use, `{"uri":"fs://create?file=note.txt&diff="}`, "新建文件"},
+		{use, `{"uri":"fs://move?src=note.txt&dst=other.txt"}`, "移动文件"},
+		{use, `{"uri":"fs://delete?file=note.txt"}`, "删除文件"},
 		{use, `{"uri":"skill://review"}`, "技能 · review"},
 		{tool{Builtin: "list", Name: "list"}, `{}`, "工具列表"},
 		{tool{Builtin: "list", Name: "list"}, `{"refresh":true}`, "刷新工具列表"},
@@ -68,18 +73,28 @@ func TestFileAndHTTPCommands(t *testing.T) {
 	}
 	r := (&Mod{settings: Settings{FileRoots: []string{dir}}}).toolRuntime()
 	for uri, want := range map[string]string{
-		"file://note.txt/":            "一\r\ntwo\nthree",
-		"file://note.txt/?offset=5-8": "two",
-		"file://note.txt/?line=2-3":   "two\nthree",
+		"fs://read?file=note.txt":           "一\r\ntwo\nthree",
+		"fs://read?file=note.txt&lines=1,1": "一\r\n",
+		"fs://read?file=note.txt&lines=2,3": "two\nthree",
+		"fs://read?file=note.txt&lines=3,9": "three",
+		"fs://grep?file=note.txt&keyword=t": "2: two\n3: three",
+		"fs://grep?file=note.txt&keyword=T": "未找到匹配行",
 	} {
 		got, err := callTool(t, r, "use", map[string]string{"uri": uri})
 		if err != nil || got != want {
 			t.Errorf("%s = %q, %v", uri, got, err)
 		}
 	}
-	for _, suffix := range []string{"?offset=5-1", "?offset=100-110", "?line=0-1", "?line=2-3&offset=1-3"} {
-		if _, err := callTool(t, r, "use", map[string]string{"uri": "file://note.txt/" + suffix}); err == nil {
-			t.Error("accepted", suffix)
+	for _, uri := range []string{
+		"file://note.txt/", "file://note.txt/?offset=5-8", "file://note.txt/?line=2-3",
+		"fs://read?file=note.txt&lines=0,1", "fs://read?file=note.txt&lines=4,5",
+		"fs://read?file=note.txt&lines=2,1", "fs://read?file=note.txt&lines=2-3",
+		"fs://read?file=note.txt&offset=1-3", "fs://read?file=note.txt&line=1-3",
+		"fs://read?file=note.txt&lines=", "fs://read?file=note.txt&lines=1,2&lines=1,1",
+		"fs://grep?file=note.txt&keyword=", "fs://grep?file=note.txt&keyword=t&lines=1,2",
+	} {
+		if _, err := callTool(t, r, "use", map[string]string{"uri": uri}); err == nil {
+			t.Error("accepted", uri)
 		}
 	}
 	if runtime.GOOS != "windows" {
@@ -88,7 +103,7 @@ func TestFileAndHTTPCommands(t *testing.T) {
 		if err := os.Symlink(target, filepath.Join(dir, "link")); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := callTool(t, r, "use", map[string]string{"uri": "file://link/"}); err == nil {
+		if _, err := callTool(t, r, "use", map[string]string{"uri": "fs://read?file=link"}); err == nil {
 			t.Fatal("escaped file root")
 		}
 	}
@@ -118,62 +133,6 @@ func TestFileAndHTTPCommands(t *testing.T) {
 		if err != nil || !strings.Contains(got, "answer") {
 			t.Fatal(got, err)
 		}
-	}
-}
-
-func TestEditSingleFile(t *testing.T) {
-	dir := t.TempDir()
-	const original = "heading\r\nalpha beta\r\nrepeat repeat\r\nfooter\r\n"
-	for _, name := range []string{"note.txt", "other.txt"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(original), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	r := (&Mod{settings: Settings{FileRoots: []string{dir}}}).toolRuntime()
-	if _, exists := r.tools["file"]; exists {
-		t.Fatal("old file tool was advertised")
-	}
-	for _, args := range []string{
-		`[{"path":"note.txt","changes":[{"oldText":"alpha","newText":"new"}]},{"path":"other.txt","changes":[{"oldText":"alpha","newText":"new"}]}]`,
-		`{"path":["note.txt","other.txt"],"changes":[{"oldText":"alpha","newText":"new"}]}`,
-		`{"path":"note.txt","content":"new"}`,
-		`{"path":"note.txt","changes":[]}`,
-		`{"path":"note.txt","changes":[{"oldText":"alpha","newText":null}]}`,
-		`{"path":"../outside.txt","changes":[{"oldText":"","newText":"new"}]}`,
-		`{"path":"note.txt","changes":[{"oldText":"alpha","newText":"new"},{"oldText":"absent","newText":"new"}]}`,
-		`{"path":"note.txt","changes":[{"oldText":"repeat","newText":"new"}]}`,
-		`{"path":"note.txt","changes":[{"oldText":"alpha beta","newText":"new"},{"oldText":"beta","newText":"new"}]}`,
-		`{"path":"note.txt","changes":[{"oldText":"","newText":"new"}]}`,
-	} {
-		if _, err := callTool(t, r, "edit", json.RawMessage(args)); err == nil {
-			t.Errorf("accepted %s", args)
-		}
-	}
-	args := json.RawMessage(`{"path":"note.txt","changes":[{"oldText":"footer\r\n","newText":""},{"oldText":"alpha","newText":"new\r\nalpha"}]}`)
-	r.approve = func(context.Context, string) error { return errToolDenied }
-	if _, err := callTool(t, r, "edit", args); err != errToolDenied {
-		t.Fatalf("denied edit returned %v", err)
-	}
-	for _, name := range []string{"note.txt", "other.txt"} {
-		if data, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(data) != original {
-			t.Fatalf("%s = %q, %v", name, data, err)
-		}
-	}
-	r.approve = nil
-	if _, err := callTool(t, r, "edit", args); err != nil {
-		t.Fatal(err)
-	}
-	if data, err := os.ReadFile(filepath.Join(dir, "note.txt")); err != nil || string(data) != "heading\r\nnew\r\nalpha beta\r\nrepeat repeat\r\n" {
-		t.Fatalf("edited file = %q, %v", data, err)
-	}
-	if data, err := os.ReadFile(filepath.Join(dir, "other.txt")); err != nil || string(data) != original {
-		t.Fatalf("other file = %q, %v", data, err)
-	}
-	if _, err := callTool(t, r, "edit", json.RawMessage(`{"path":"new.txt","changes":[{"oldText":"","newText":"created"}]}`)); err != nil {
-		t.Fatal(err)
-	}
-	if data, err := os.ReadFile(filepath.Join(dir, "new.txt")); err != nil || string(data) != "created" {
-		t.Fatalf("created file = %q, %v", data, err)
 	}
 }
 
@@ -258,7 +217,11 @@ func TestExecutablePluginPackage(t *testing.T) {
 	if err := checkPluginCommands([]Plugin{p, p}); err == nil {
 		t.Fatal("duplicate file edit accepted")
 	}
-	for _, name := range []string{"edit", "list"} {
+	p.Script.Definitions = []pluginDefinition{{Path: []string{"edit"}}}
+	if err := checkPluginCommands([]Plugin{p}); err != nil {
+		t.Fatalf("removed builtin still reserved: %v", err)
+	}
+	for _, name := range []string{"use", "shell", "list"} {
 		p.Script.Definitions = []pluginDefinition{{Path: []string{name}}}
 		if err := checkPluginCommands([]Plugin{p}); err == nil {
 			t.Fatalf("builtin %s command replaced", name)

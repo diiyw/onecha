@@ -40,6 +40,8 @@ Release 构建使用 R8 移除未使用的代码和资源。当前原生桥接�
 
 ## 应用内更新
 
-在 Onecha 进入 **设置 → 关于 → 检查更新**。应用读取公开 GitHub Release 上的 `update.json`。Android 优先使用与设备现有 APK 匹配、且比完整包更小的补丁。补丁校验或还原失败时，应用自动下载完整 APK，然后由 Android 系统确认安装。更早的版本可以直接通过完整包更新。
+在 Onecha 进入 **设置 → 关于 → 检查更新**。应用向 [OhMyUpdater](https://omu.diiyw.com/api/update?repo=diiyw%2Fonecha) 发送仓库名 `repo`，正式版还会发送当前版本号 `current`。发现新版本后，应用使用接口返回的 `assets[].downloadUrl` 下载 `update.json` 和更新文件。清单提供补丁所需的原版 APK 哈希和 iOS 分发配置。
 
-iOS 通过配置的 App Store、TestFlight 或无线分发入口更新。无线分发由 iOS 安装完整 IPA。iOS 的 `.hdiff` 可在外部用 `hpatchz 旧版.ipa 补丁.hdiff 新版.ipa` 还原完整包。未配置 iOS 分发入口时，「关于」页提供 GitHub Release 链接。
+Android 优先使用与设备现有 APK 匹配、且比完整包更小的补丁。补丁校验或还原失败时，应用自动下载完整 APK，然后由 Android 系统确认安装。更早的版本可以直接通过完整包更新。
+
+iOS 通过配置的 App Store、TestFlight 或无线分发入口更新。无线分发使用接口返回的 `onecha-ios.plist` 地址，清单中的完整 IPA 也通过 OhMyUpdater 下载。iOS 的 `.hdiff` 可在外部用 `hpatchz 旧版.ipa 补丁.hdiff 新版.ipa` 还原完整包。未配置 iOS 分发入口时，「关于」页提供 GitHub Release 链接。

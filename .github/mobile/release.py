@@ -48,7 +48,7 @@ def stamp(tag, repo):
 
 
 def asset_url(repo, tag, name):
-    return f"https://github.com/{repo}/releases/download/{tag}/{name}"
+    return f"https://omu.diiyw.com/download/{repo}/{tag}/{name}"
 
 
 def write_ota(profile_path, info_path, output):

@@ -98,7 +98,7 @@ func (m *Mod) appendMessage(msg message, index int, live bool) *view {
 	row.SetAttribute("class", "message "+msg.Role)
 	v := &view{row: row}
 	var text module.HTMLNode
-	hasAnalysis := msg.Role == "assistant" && !msg.Resource
+	hasAnalysis := msg.Role == "assistant" && !msg.Resource && !msg.ImageMode
 	if hasAnalysis {
 		v.links = &workspaceLinks{m: m}
 	}
@@ -117,6 +117,10 @@ func (m *Mod) appendMessage(msg message, index int, live bool) *view {
 		} else {
 			m.renderMarkdownStream(text, msg.Text, nil, v.links)
 		}
+	}
+	if msg.ImageMode && msg.Role == "assistant" {
+		m.renderGeneratedImages(v, msg, live)
+		return v
 	}
 	files := m.child(row, "msg-files")
 	files.SetHidden(len(msg.Files) == 0)
@@ -419,7 +423,7 @@ func (status toolStatus) labelKey() string {
 
 func (m *Mod) renderFile(parent module.HTMLNode, file attachment) {
 	if file.Image {
-		m.images.request(strings.TrimPrefix(file.ThumbURL, thumbPrefix), file.Data)
+		m.images.request(strings.TrimPrefix(file.ThumbURL, thumbPrefix), file.Data, false)
 		image := m.template("tpl-image").Clone()
 		parent.Append(image)
 		image.SetHidden(false)
@@ -442,7 +446,7 @@ func (m *Mod) renderAttachments() {
 		chip.SetHidden(false)
 		thumb := m.child(chip, "chip-thumb")
 		if file.Image {
-			m.images.request(strings.TrimPrefix(file.ThumbURL, thumbPrefix), file.Data)
+			m.images.request(strings.TrimPrefix(file.ThumbURL, thumbPrefix), file.Data, false)
 			thumb.SetHidden(false)
 			thumb.SetAttribute("src", file.ThumbURL)
 		}

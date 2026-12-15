@@ -1,6 +1,10 @@
 package __JAVA_PACKAGE__;
 
 import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
@@ -14,8 +18,20 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
+import java.util.TimeZone;
+
 public final class MainActivity extends Activity {
     private OnixSurfaceView surfaceView;
+    private final BroadcastReceiver timeZoneChanges = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            syncTimeZone();
+        }
+    };
+
+    private static void syncTimeZone() {
+        TimeZone zone = TimeZone.getDefault();
+        OnechaNative.setTimeZone(zone.getID(), zone.getOffset(System.currentTimeMillis()) / 1000);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -51,11 +67,14 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        registerReceiver(timeZoneChanges, new IntentFilter(Intent.ACTION_TIMEZONE_CHANGED));
+        syncTimeZone();
         surfaceView.onResume();
     }
 
     @Override
 	protected void onPause() {
+        unregisterReceiver(timeZoneChanges);
         surfaceView.onPause();
 		super.onPause();
 	}

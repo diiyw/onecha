@@ -11,10 +11,8 @@ import (
 	"github.com/onix-engine/onix/module"
 	uinode "github.com/onix-engine/onix/scene/node"
 	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/renderer/html"
-	"github.com/yuin/goldmark/text"
 )
 
 var chatMarkdown = goldmark.New(
@@ -24,28 +22,7 @@ var chatMarkdown = goldmark.New(
 
 func markdownTree(source string) (*uinode.Node, error) {
 	var markup bytes.Buffer
-	data := []byte(source)
-	doc := chatMarkdown.Parser().Parse(text.NewReader(data))
-	// Goldmark strips file: hrefs. Preserve only the resource identifier for
-	// local workspace resolution, without enabling unsafe HTML or navigation.
-	if strings.Contains(source, "file://") {
-		ast.Walk(doc, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
-			if entering {
-				var dest []byte
-				switch n := node.(type) {
-				case *ast.Link:
-					dest = n.Destination
-				case *ast.AutoLink:
-					dest = n.URL(data)
-				}
-				if bytes.HasPrefix(dest, []byte("file://")) {
-					node.SetAttributeString("data-file-uri", dest)
-				}
-			}
-			return ast.WalkContinue, nil
-		})
-	}
-	if err := chatMarkdown.Renderer().Render(&markup, data, doc); err != nil {
+	if err := chatMarkdown.Convert([]byte(source), &markup); err != nil {
 		return nil, err
 	}
 	root, err := parse.ParseTree("<div>" + markup.String() + "</div>")
@@ -206,9 +183,6 @@ func appendMarkdownChildren(templates, parent module.HTMLNode, source *uinode.No
 		case "a":
 			childLinks = nil
 			href := child.AttrValue("href")
-			if href == "" {
-				href = child.AttrValue("data-file-uri")
-			}
 			if parsed, err := url.Parse(href); err == nil {
 				if parsed.Scheme == "http" || parsed.Scheme == "https" || parsed.Scheme == "mailto" {
 					node.SetAttribute("href", href)
@@ -222,7 +196,7 @@ func appendMarkdownChildren(templates, parent module.HTMLNode, source *uinode.No
 			childLinks = nil
 			if links != nil && len(child.Children) == 1 && child.Children[0].Type == uinode.TextNode {
 				name := child.Children[0].Data
-				if strings.HasPrefix(name, "file://") {
+				if strings.HasPrefix(name, "fs://") {
 					if parsed, err := url.Parse(name); err == nil {
 						links.linkURL(node, parsed)
 					}

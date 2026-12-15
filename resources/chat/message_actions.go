@@ -55,6 +55,10 @@ func (m *Mod) renderMessageActions(view *userMessageView) {
 }
 
 func (m *Mod) handleMessageClick(id string) bool {
+	if strings.HasPrefix(id, "generated-") {
+		m.handleGeneratedImage(id)
+		return true
+	}
 	switch id {
 	case "message-edit-cancel":
 		if edit := m.messageEditor; edit != nil {

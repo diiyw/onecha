@@ -13,8 +13,8 @@ import (
 // applyResult applies one background outcome on the Onix thread.
 func (m *Mod) applyResult(result workerResult) {
 	switch result.kind {
-	case "workspace":
-		result.workspace()
+	case "file":
+		result.fileDone()
 	case "thumbnail":
 		if m.images.finish(result.thumbnail) {
 			m.refreshImageProvider()
@@ -214,6 +214,20 @@ func (m *Mod) applyDone(result workerResult) {
 	entry := &chat.Messages[chat.answer]
 	entry.toolSummary = result.toolSummary
 	entry.finishReasoning()
+	if entry.ImageMode {
+		for _, file := range result.generated {
+			entry.Files = append(entry.Files, file.attachment)
+			if chat == m.active {
+				m.images.setPreview(strings.TrimPrefix(file.ThumbURL, thumbPrefix), file.preview)
+			}
+		}
+		if result.text != "" {
+			entry.Parts = append(entry.Parts, messagePart{kind: partText, text: result.text})
+		}
+		if chat == m.active && m.answerView != nil {
+			m.renderGeneratedImages(m.answerView, *entry, false)
+		}
+	}
 	if result.stopped && entry.plainText() == "" {
 		entry.Parts = append(entry.Parts, messagePart{kind: partText, text: m.tr("chat.stopped")})
 	}
@@ -251,6 +265,14 @@ func (m *Mod) applyHostResult(result host.Result) {
 
 // addAttachment stores one picked file and schedules its thumbnail.
 func (m *Mod) addAttachment(name string, data []byte) {
+	chat := m.pickChat
+	if chat == nil {
+		chat = m.active
+	}
+	m.addAttachmentTo(chat, name, data)
+}
+
+func (m *Mod) addAttachmentTo(chat *conversation, name string, data []byte) {
 	if len(data) == 0 {
 		return
 	}
@@ -263,10 +285,6 @@ func (m *Mod) addAttachment(name string, data []byte) {
 	file := attachment{Name: name, MIME: mime, Data: data, Image: image}
 	if image {
 		file.ThumbURL = thumbPrefix + id
-	}
-	chat := m.pickChat
-	if chat == nil {
-		chat = m.active
 	}
 	chat.pending = append(chat.pending, file)
 	if chat == m.active {

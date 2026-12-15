@@ -27,6 +27,7 @@ type attachment struct {
 // message is one conversation turn.
 type message struct {
 	Role        string
+	ImageMode   bool
 	Resource    bool // A local command result in older chat histories.
 	Text        string
 	Parts       []messagePart
@@ -261,7 +262,9 @@ func buildMessages(history []message, prompts []string) []chatMessage {
 		}
 	}
 	for i, m := range history {
-		if m.Role != "user" && m.Role != "assistant" {
+		// Generation turns are standalone. In particular, do not upload
+		// their references or generated images to a subsequent chat model.
+		if m.ImageMode || m.Role != "user" && m.Role != "assistant" {
 			continue
 		}
 		if m.Resource {
@@ -364,12 +367,15 @@ func (p ProviderConfig) apiBase() (*url.URL, error) {
 	switch {
 	case strings.HasSuffix(resourcePath, "/models"):
 		base = base.JoinPath("..")
+	case (p.Protocol == protocolOpenAI || p.Protocol == protocolOpenAIResponses) &&
+		(strings.HasSuffix(resourcePath, "/images/generations") || strings.HasSuffix(resourcePath, "/images/edits")):
+		base = base.JoinPath("..", "..")
 	case p.Protocol == protocolOpenAI && strings.HasSuffix(resourcePath, "/chat/completions"):
 		base = base.JoinPath("..", "..")
 	case p.Protocol == protocolOpenAIResponses && strings.HasSuffix(resourcePath, "/responses"),
 		p.Protocol == protocolClaude && strings.HasSuffix(resourcePath, "/messages"):
 		base = base.JoinPath("..")
-	case p.Protocol == protocolGemini && strings.HasSuffix(resourcePath, ":streamGenerateContent") &&
+	case p.Protocol == protocolGemini && (strings.HasSuffix(resourcePath, ":streamGenerateContent") || strings.HasSuffix(resourcePath, ":generateContent")) &&
 		strings.HasSuffix(path.Dir(resourcePath), "/models"):
 		base = base.JoinPath("..", "..")
 	case resourcePath == "":

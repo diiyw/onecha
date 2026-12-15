@@ -132,6 +132,7 @@ func (m *Mod) setLanguage(language uiLanguage) {
 	m.renderTheme()
 	m.renderToolApprovalMode()
 	m.renderAttachments()
+	m.translateGeneratedImages()
 	for _, view := range m.reasoningViews {
 		m.renderReasoning(view, view.text, view.thinking)
 	}

@@ -126,7 +126,10 @@ func changeWorkspaceEntry(root *os.Root, source, dest string, selected os.FileIn
 
 // Copies, imports and PDF exports are create-only, even for binary data.
 func createWorkspaceFile(root *os.Root, path string, write func(io.Writer) error) error {
+	// Serialize creation with the existence check and rename in changeWorkspaceEntry.
+	rootFileCommit.Lock()
 	f, err := root.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	rootFileCommit.Unlock()
 	if errors.Is(err, os.ErrExist) {
 		return appError("workspace.exists")
 	}

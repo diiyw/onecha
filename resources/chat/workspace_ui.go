@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/diiyw/onecha/resources/chat/host"
 	"github.com/onix-engine/onix/graphics"
 )
 
@@ -24,6 +25,7 @@ type workspaceView struct {
 	raw, busy           bool
 	menuTrigger, form   string
 	modified, nextCheck time.Time
+	zone                host.TimeZone
 }
 
 func (m *Mod) openWorkspace() {
@@ -56,7 +58,7 @@ func (m *Mod) workspaceError(err error) {
 func (m *Mod) browseWorkspace(dir string) {
 	w := m.workspace
 	m.clearWorkspacePreview()
-	*w = workspaceView{dir: dir}
+	*w = workspaceView{dir: dir, zone: host.SystemTimeZone()}
 	m.node("ws-list").Clear()
 	m.workspaceStatus("")
 	m.renderWorkspace()
@@ -95,20 +97,32 @@ func (m *Mod) refreshWorkspace() {
 	}
 	if w.menuTrigger != "" {
 		m.positionWorkspaceMenu()
+	}
+	now := time.Now()
+	if now.Before(w.nextCheck) {
 		return
 	}
-	if w.fromChat || w.preview != nil || w.form != "" || w.root == "" || time.Now().Before(w.nextCheck) {
+	w.nextCheck = now.Add(time.Second)
+	if zone := host.SystemTimeZone(); zone != w.zone {
+		w.zone = zone
+		for i, entry := range w.entries[:w.shown] {
+			m.node("ws-meta-" + strconv.Itoa(i)).SetText(workspaceDetails(entry, zone))
+		}
+		if w.preview != nil {
+			m.node("ws-info").SetText(workspaceDetails(w.preview.info, zone))
+		}
+	}
+	if w.menuTrigger != "" || w.fromChat || w.preview != nil || w.form != "" || w.root == "" {
 		return
 	}
-	w.nextCheck = time.Now().Add(time.Second)
 	info, err := os.Stat(filepath.Join(w.root, w.dir))
 	if err == nil && !info.ModTime().Equal(w.modified) {
 		m.browseWorkspace(w.dir)
 	}
 }
 
-func workspaceDetails(info os.FileInfo) string {
-	date := info.ModTime().Local().Format("2006-01-02 15:04")
+func workspaceDetails(info os.FileInfo, zone host.TimeZone) string {
+	date := zone.Local(info.ModTime()).Format("2006-01-02 15:04")
 	if info.IsDir() {
 		return date
 	}
@@ -148,8 +162,8 @@ func (m *Mod) appendWorkspaceEntries() {
 		name.RemoveAttribute("id")
 		name.SetText(entry.Name())
 		details := m.child(row, "ws-meta")
-		details.RemoveAttribute("id")
-		details.SetText(workspaceDetails(entry))
+		details.SetAttribute("id", "ws-meta-"+suffix)
+		details.SetText(workspaceDetails(entry, w.zone))
 		icon := m.child(row, "ws-icon")
 		icon.RemoveAttribute("id")
 		glyph := "file"
@@ -319,7 +333,7 @@ func (m *Mod) workspaceJob(run func(*os.Root) error, done func()) {
 			err = run(root)
 			root.Close()
 		}
-		m.submit(workerResult{kind: "workspace", workspace: func() {
+		m.submit(workerResult{kind: "file", fileDone: func() {
 			if m.workspace != w {
 				return
 			}
@@ -346,7 +360,7 @@ func (m *Mod) previewWorkspaceFile(path string) {
 	}, func() {
 		w := m.workspace
 		w.selected, w.preview, w.raw = p.info, p, false
-		m.node("ws-info").SetText(workspaceDetails(p.info))
+		m.node("ws-info").SetText(workspaceDetails(p.info, host.SystemTimeZone()))
 		if p.pixels != nil {
 			texture := graphics.TextureFromOwnedImage(p.pixels, graphics.TextureOptions{SRGB: true, Usage: graphics.ResourceUsageDefault})
 			m.images.previews["workspace"] = &thumbnail{texture: texture}

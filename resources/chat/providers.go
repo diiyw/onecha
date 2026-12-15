@@ -235,6 +235,7 @@ func (m *Mod) saveProvider() {
 	}
 	if !slices.Contains(channel.Models, channel.Model) {
 		channel.Model = channel.Models[0]
+		channel.TextOnly = false
 	}
 	if key == "" {
 		m.commitProvider(channel, "")

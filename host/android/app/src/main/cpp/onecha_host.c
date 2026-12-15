@@ -7,6 +7,7 @@ uint64_t OnixHostCommand(void);
 int OnixHostTextEditFlags(void);
 int OnixHostTextEditValue(uint16_t *buffer, int capacity);
 void OnixHostSetWindowInsets(float top, float keyboard);
+void OnixHostSetTimeZone(const char *identifier, int offsetSeconds);
 int OnixHostLightTheme(void);
 int OnixHostCommandText(char *buffer, int capacity);
 void OnixHostComplete(uint64_t sequence, int status, const char *text, const char *data, int length);
@@ -50,6 +51,14 @@ __JNI_PACKAGE_PREFIX__OnechaNative_isLightTheme(JNIEnv *env, jclass clazz) {
 	(void)env;
 	(void)clazz;
 	return OnixHostLightTheme() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+__JNI_PACKAGE_PREFIX__OnechaNative_setTimeZone(JNIEnv *env, jclass clazz, jstring identifier, jint offsetSeconds) {
+	(void)clazz;
+	char *name = onix_host_string(env, identifier);
+	OnixHostSetTimeZone(name, offsetSeconds);
+	free(name);
 }
 
 JNIEXPORT jstring JNICALL

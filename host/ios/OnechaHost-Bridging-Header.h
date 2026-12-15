@@ -3,6 +3,7 @@
 #include "../libonix.h"
 
 void OnixHostDidEnterForeground(void);
+void OnixHostSetTimeZone(const char *identifier, int offsetSeconds);
 uint64_t OnixHostCommand(void);
 int OnixHostCommandText(char *buffer, int capacity);
 void OnixHostComplete(uint64_t sequence, int status, const char *text, const char *data, int length);

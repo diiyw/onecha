@@ -4,10 +4,24 @@ import UIKit
 final class OnechaApp: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
+    private func syncTimeZone() {
+        let zone = TimeZone.autoupdatingCurrent
+        OnixHostSetTimeZone(zone.identifier, Int32(zone.secondsFromGMT()))
+    }
+
+    func applicationDidBecomeActive(_ application: UIApplication) {
+        syncTimeZone()
+    }
+
+    func applicationSignificantTimeChange(_ application: UIApplication) {
+        syncTimeZone()
+    }
+
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
+        syncTimeZone()
         let window = UIWindow(frame: UIScreen.main.bounds)
         let controller = UIViewController()
         controller.view.backgroundColor = .systemBackground

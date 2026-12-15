@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/scene"
@@ -76,6 +77,31 @@ func TestProviderSheetFollowsKeyboard(t *testing.T) {
 			top := content.Y + scroll.Position.Y()
 			if top < 0 || top+bounds("base-url").Height > scroll.ViewportSize.Y() {
 				t.Fatalf("focused field is clipped: field top %v, scroller %+v", top, scroll)
+			}
+		}
+	}
+}
+
+func TestGlobalScrollbarStyle(t *testing.T) {
+	h := newDragHarness(t)
+	app, _ := htmlui.NodeByID(h.world, h.page, "app")
+	for _, theme := range []struct {
+		name  string
+		thumb graphics.ColorRGBA
+	}{
+		{"dark", graphics.ColorFromRGB(0x56, 0x65, 0x7b)},
+		{"light", graphics.ColorFromRGB(0x9a, 0xa9, 0xbd)},
+	} {
+		app.SetAttribute("data-theme", theme.name)
+		h.pump()
+		for _, id := range []string{
+			"messages", "prompt", "retry-detail", "tool-detail", "model-results", "model-efforts",
+			"history-scroll", "drawer-scroll", "chat-font-options", "provider-status", "ws-menu", "ws-editor",
+		} {
+			style, ok := htmlui.NodeScrollStyle(h.world, h.page, id)
+			if !ok || style.Hidden || style.BarSize != 4 || !style.HasTrackColor || style.TrackColor.A != 0 ||
+				!style.HasThumbColor || style.ThumbColor != theme.thumb {
+				t.Errorf("%s theme scrollbar for #%s = %+v", theme.name, id, style)
 			}
 		}
 	}

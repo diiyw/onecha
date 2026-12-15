@@ -4,7 +4,12 @@
 <meta charset="utf-8">
 <title>Onecha</title>
 <style>
-* { box-sizing: border-box; }
+* {
+  box-sizing: border-box;
+  scrollbar-width: 4px;
+  scrollbar-color: #56657b transparent;
+  scrollbar-thumb-hover-color: #8595ad;
+}
 html, body { margin: 0; width: 100%; height: 100%; background: #0b0d12; color: #e9ecf3; font-family: system-ui; font-size: 15px; }
 [hidden] { display: none; }
 button, input, select, textarea { font-family: system-ui; font-size: 14px; color: inherit; }
@@ -23,7 +28,7 @@ button { cursor: pointer; padding: 0; }
 #app[data-chat-font-size="large"] .chat-font, #chat-font-large { font-size: 18px; }
 #app[data-chat-font-size="xl"] .chat-font, #chat-font-xl { font-size: 21px; }
 /* Bind retained message visuals to the scroll area before the first reply overflows. */
-#messages { flex: 1; min-height: 0; overflow-y: scroll; overflow-x: hidden; padding: 22px 16px 12px; scrollbar-width: 4px; scrollbar-color: #343d50 transparent; }
+#messages { flex: 1; min-height: 0; overflow-y: scroll; overflow-x: hidden; padding: 22px 16px 12px; }
 #empty { margin-top: 98px; text-align: center; color: #6f778b; font-size: 14px; line-height: 22px; }
 #empty-logo { display: block; width: 56px; height: 56px; margin: 0 auto 14px; }
 #empty .hint { margin-top: 6px; font-size: 12px; color: #555d70; }
@@ -92,8 +97,6 @@ button { cursor: pointer; padding: 0; }
   padding: 8px 10px;
   overflow-y: auto;
   overflow-x: hidden;
-  scrollbar-width: thin;
-  scrollbar-color: #475775 transparent;
   border: 1px solid #303d52;
   border-radius: 9px;
   background-color: #111721;
@@ -120,7 +123,7 @@ button { cursor: pointer; padding: 0; }
 .markdown code { padding: 1px 4px; border-radius: 4px; background-color: #0d1320; color: #bdd2ff; font-family: system-ui; font-size: .9em; }
 #transcript [data-workspace-path] { color: #aec8ff; text-decoration: underline; cursor: pointer; }
 #transcript [data-workspace-path]:focus-visible { outline: 2px solid #749aff; }
-.markdown pre, .markdown .table-scroll { max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: #475775 transparent; border: 1px solid #303d52; border-radius: 8px; }
+.markdown pre, .markdown .table-scroll { max-width: 100%; overflow-x: auto; overflow-y: hidden; border: 1px solid #303d52; border-radius: 8px; }
 .markdown pre { padding: 9px 10px; background-color: #0d1320; white-space: pre; line-height: calc(1em + 5px); }
 .markdown pre code { padding: 0; background-color: transparent; }
 .markdown table { width: 100%; table-layout: fixed; border-spacing: 0; font-size: .9em; line-height: 1.4; }
@@ -133,6 +136,11 @@ button { cursor: pointer; padding: 0; }
 .attached { display: flex; flex-wrap: wrap; gap: 6px; }
 .attached img { width: 96px; height: 96px; border-radius: 12px; object-fit: cover; background: #171b24; border: 1px solid #222734; }
 .attached .file { padding: 6px 10px; border-radius: 10px; background-color: #171b24; border: 1px solid #222734; color: #b9c0d4; font-size: 12px; }
+.generated-images { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 420px; }
+.generated-image { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.generated-image img { display: block; width: 100%; height: 300px; object-fit: contain; border-radius: 12px; background-color: #171b24; }
+.generated-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.generated-actions button { height: 34px; padding: 0 10px; border-radius: 10px; font-size: 13px; }
 
 /* ---- composer ---- */
 #composer { padding: 10px 12px 14px; background-color: #0b0d12; }
@@ -165,9 +173,6 @@ button { cursor: pointer; padding: 0; }
   resize: none;
   line-height: calc(1em + 8px);
   overflow-x: hidden;
-  scrollbar-width: 7px;
-  scrollbar-color: #56657b transparent;
-  scrollbar-thumb-hover-color: #8595ad;
 }
 #composer-tools { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 /* A flex button keeps its <img> at the authored box; without it the engine
@@ -195,6 +200,8 @@ button { cursor: pointer; padding: 0; }
   overflow-y: visible;
 }
 #effort-label { flex: none; color: #929bb1; }
+.image-mode { width: auto; padding: 0 10px; font-size: 13px; }
+#image-mode[aria-pressed="true"], #image-mode-label, .capability-generation { background-color: #1e3b56; color: #a6d8ff; }
 button:disabled { opacity: .45; }
 
 /* ---- composer menus ---- */
@@ -224,8 +231,8 @@ button:disabled { opacity: .45; }
 #model-search-box { display: flex; flex: none; align-items: center; gap: 9px; height: 40px; margin-bottom: 8px; padding: 0 11px; border: 1px solid #303749; border-radius: 11px; background-color: #11151d; }
 #model-search-box .icon { width: 16px; height: 16px; flex: none; }
 #model-search { flex: 1; width: 100%; min-width: 0; height: 100%; padding: 0; border: 0; background-color: transparent; }
-#model-results, #model-efforts { min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: #343d51 transparent; }
-#model-results { height: 344px; scrollbar-width: 4px; }
+#model-results, #model-efforts { min-height: 0; overflow-y: auto; overflow-x: hidden; }
+#model-results { height: 344px; }
 #model-list { padding-right: 5px; }
 .model-group-heading { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 9px 6px; color: #c4cde0; font-size: 14px; font-weight: 600; line-height: 22px; }
 .model-mark { display: flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px; pointer-events: none; }
@@ -252,6 +259,7 @@ button:disabled { opacity: .45; }
 .capability-audio { background-color: #452e41; }
 .capability-video { background-color: #203e4a; }
 .capability-reasoning { background-color: #382e51; }
+.model-capability.capability-generation { width: auto; padding: 0 5px; font-size: 11px; white-space: nowrap; }
 .capability-tip { position: absolute; right: 0; bottom: 21px; padding: 3px 7px; border-radius: 5px; background-color: #39445a; color: #fff; font-size: 12px; line-height: 14px; white-space: nowrap; opacity: 0; pointer-events: none; z-index: 2; }
 .picker-option:hover .capability-tip { opacity: 1; transition: opacity .12s ease-out .4s; }
 
@@ -264,10 +272,7 @@ button:disabled { opacity: .45; }
    living inside the scroller could never close the sheet. */
 #drawer { position: absolute; left: 0; bottom: 0; width: 100%; height: 82%; padding: 6px 0 0; display: flex; flex-direction: column; background-color: #12151c; border-top: 1px solid #232836; border-radius: 22px 22px 0 0; }
 #drawer.history-drawer { width: 86%; max-width: 360px; height: 100%; padding: 6px 20px 0; border-top: 0; border-right: 1px solid #232836; border-radius: 0 16px 16px 0; }
-/* Scrolls but shows no bar: overflow-y keeps the content reachable while
-   scrollbar-width: none drops both the gutter and the painted thumb. Touch
-   panning and the wheel both still work. */
-#drawer-scroll, #history-scroll, #providers-page, #plugins-page, #chat-settings-page, #language-page, #about-page, .settings-form-scroll { flex: 1 1 auto; min-height: 0; padding: 0 14px 14px; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+#drawer-scroll, #history-scroll, #providers-page, #plugins-page, #chat-settings-page, #language-page, #about-page, .settings-form-scroll { flex: 1 1 auto; min-height: 0; padding: 0 14px 14px; overflow-y: auto; overflow-x: hidden; }
 /* A <button> is required here: the engine only reports an element id for
    button/input/select/textarea, so a div could never start a drag. */
 #drawer-grab { display: flex; align-items: center; justify-content: center; width: 100%; height: 26px; flex: none; border: 0; background-color: transparent; }
@@ -360,7 +365,6 @@ button:disabled { opacity: .45; }
   overflow-x: auto;
   overflow-y: hidden;
   border-radius: 26px;
-  scrollbar-width: none;
 }
 .settings-tab {
   display: flex;
@@ -461,9 +465,7 @@ button:disabled { opacity: .45; }
 /* ---- light theme ---- */
 #app[data-theme="light"] { background-color: #f5f7fb; color: #182234; }
 #app[data-theme="light"] #composer { background-color: #f5f7fb; }
-#app[data-theme="light"] #messages, #app[data-theme="light"] #model-results,
-#app[data-theme="light"] #model-efforts { scrollbar-color: #9aa9bd transparent; }
-#app[data-theme="light"] #prompt { scrollbar-color: #9aa9bd transparent; scrollbar-thumb-hover-color: #677b97; }
+#app[data-theme="light"] * { scrollbar-color: #9aa9bd transparent; scrollbar-thumb-hover-color: #677b97; }
 #app[data-theme="light"] #prompt::placeholder, #app[data-theme="light"] input::placeholder { color: #63748b; }
 #app[data-theme="light"] #empty, #app[data-theme="light"] #empty .hint,
 #app[data-theme="light"] #effort-label, #app[data-theme="light"] #model-empty, #app[data-theme="light"] #effort-model,
@@ -490,6 +492,7 @@ button:disabled { opacity: .45; }
 #app[data-theme="light"] .message-edit-cancel { background-color: #f5f8fd; border-color: #c4d7fa; }
 #app[data-theme="light"] .message-edit-cancel:hover { background-color: #e0ebff; }
 #app[data-theme="light"] .attached img,
+#app[data-theme="light"] .generated-image img,
 #app[data-theme="light"] .attached .file { background-color: #eef2f8; border-color: #d8e0eb; color: #4b5c73; }
 #app[data-theme="light"] .disclosure-toggle, #app[data-theme="light"] .reasoning-content,
 #app[data-theme="light"] .markdown blockquote { color: #4b5c73; }
@@ -505,7 +508,7 @@ button:disabled { opacity: .45; }
 #app[data-theme="light"] .tool-activity[data-status="denied"] .tool-status { color: #9d3538; }
 #app[data-theme="light"] .tool-activity[data-status="failed"] .tool-indicator,
 #app[data-theme="light"] .tool-activity[data-status="denied"] .tool-indicator { background-color: #9d3538; }
-#app[data-theme="light"] .tool-output { background-color: #f4f7fc; border-color: #d8e0eb; color: #334660; scrollbar-color: #9aa9bd transparent; }
+#app[data-theme="light"] .tool-output { background-color: #f4f7fc; border-color: #d8e0eb; color: #334660; }
 #app[data-theme="light"] .composer-confirmation { background-color: #eef4ff; border-color: #bdd0ef; }
 #app[data-theme="light"] #tool-approval-icon { background-color: #dce9ff; }
 #app[data-theme="light"] .confirmation-title { color: #173261; }
@@ -516,7 +519,7 @@ button:disabled { opacity: .45; }
 #app[data-theme="light"] .markdown code, #app[data-theme="light"] .markdown pre { background-color: #f1f5fb; color: #24497f; }
 #app[data-theme="light"] #transcript [data-workspace-path] { color: #1c55bb; }
 #app[data-theme="light"] .markdown pre code { background-color: transparent; }
-#app[data-theme="light"] .markdown pre, #app[data-theme="light"] .markdown .table-scroll { border-color: #cbd7e7; scrollbar-color: #9aa9bd transparent; }
+#app[data-theme="light"] .markdown pre, #app[data-theme="light"] .markdown .table-scroll { border-color: #cbd7e7; }
 #app[data-theme="light"] .markdown th, #app[data-theme="light"] .markdown td { border-color: #cbd7e7; }
 #app[data-theme="light"] .markdown th { background-color: #e5edf9; color: #203957; }
 #app[data-theme="light"] .markdown tbody tr:nth-child(even) { background-color: #f4f7fb; }
@@ -549,6 +552,8 @@ button:disabled { opacity: .45; }
 #app[data-theme="light"] .model-channel { color: #586a83; }
 #app[data-theme="light"] .capability-text { background-color: #dfedff; }
 #app[data-theme="light"] .capability-image { background-color: #dbf5eb; }
+#app[data-theme="light"] #image-mode[aria-pressed="true"], #app[data-theme="light"] #image-mode-label,
+#app[data-theme="light"] .capability-generation { background-color: #e0efff; color: #205bb1; }
 #app[data-theme="light"] .capability-pdf { background-color: #ffeedb; }
 #app[data-theme="light"] .capability-audio { background-color: #ffe5f1; }
 #app[data-theme="light"] .capability-video { background-color: #d9f3fb; }
@@ -700,7 +705,9 @@ button:disabled { opacity: .45; }
             <button id="attach-file" class="menu-item" type="button"><img class="icon" src="icon://file" alt=""><span id="attach-file-label"></span></button>
           </div>
         </div>
-        <div class="composer-menu-anchor">
+        <button id="image-mode" class="tool image-mode" type="button" aria-pressed="false" hidden></button>
+        <span id="image-mode-label" class="tool image-mode" hidden></span>
+        <div id="approval-anchor" class="composer-menu-anchor">
           <button id="approval-trigger" class="tool" type="button" aria-expanded="false" aria-controls="approval-menu"><img id="approval-icon" class="icon" src="icon://shield" alt=""></button>
           <div id="approval-menu" class="composer-menu" role="group" hidden>
             <button id="approval-ask" class="menu-item" type="button" aria-pressed="true"><span id="approval-ask-label"></span><img id="approval-ask-check" class="icon" src="icon://check" alt=""></button>
@@ -1092,6 +1099,17 @@ button:disabled { opacity: .45; }
   <div id="msg-files" class="attached" hidden></div>
 </div>
 <div id="tpl-message-text" class="message-text" hidden></div>
+<div id="tpl-image-progress" class="disclosure-toggle" role="status" hidden>
+  <img class="icon spinner" src="icon://loader-circle" alt="">
+  <span id="image-progress-label"></span>
+</div>
+<div id="tpl-generated-image" class="generated-image" hidden>
+  <img id="generated-preview" alt="">
+  <div class="generated-actions">
+    <button id="generated-save" class="ghost" type="button"></button>
+    <button id="generated-reference" class="ghost" type="button"></button>
+  </div>
+</div>
 <div id="tpl-selection-highlight" class="selection-highlight" hidden></div>
 <div id="tpl-message-actions" class="message-actions" hidden>
   <span id="tpl-message-copy-status" class="message-copy-status" role="status" hidden></span>

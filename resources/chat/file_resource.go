@@ -5,29 +5,29 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
 )
 
-func rootedPath(roots []string, path string) (*os.Root, string, error) {
+func resolveFilePath(roots []string, path string) (string, string, error) {
 	if len(roots) == 0 || path == "" {
-		return nil, "", fmt.Errorf("缺少文件路径或文件根目录")
+		return "", "", fmt.Errorf("缺少文件路径或文件根目录")
 	}
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(roots[0], path)
 	}
 	path, err := filepath.Abs(path)
 	if err != nil {
-		return nil, "", err
+		return "", "", err
 	}
 	for _, dir := range roots {
 		abs, err := filepath.Abs(dir)
@@ -36,76 +36,109 @@ func rootedPath(roots []string, path string) (*os.Root, string, error) {
 		}
 		rel, err := filepath.Rel(abs, path)
 		if err == nil && filepath.IsLocal(rel) {
-			root, err := os.OpenRoot(abs)
-			return root, rel, err
+			return abs, rel, nil
 		}
 	}
-	return nil, "", fmt.Errorf("文件位于允许目录之外：%s", path)
+	return "", "", fmt.Errorf("文件位于允许目录之外：%s", path)
 }
 
-func fileResourcePath(u *url.URL) string {
-	path := filepath.FromSlash(u.Path)
-	if u.Host != "" && u.Host != "localhost" {
-		path = filepath.Join(u.Host, strings.TrimPrefix(path, string(filepath.Separator)))
-	}
-	if filepath.Separator == '\\' && strings.HasPrefix(path, "\\") && filepath.VolumeName(path[1:]) != "" {
-		path = path[1:]
-	}
-	return path
-}
-
-func (r *toolRuntime) readFile(ctx context.Context, u *url.URL) (string, error) {
-	root, name, err := rootedPath(r.fileRoots, fileResourcePath(u))
+func rootedPath(roots []string, path string) (*os.Root, string, error) {
+	dir, name, err := resolveFilePath(roots, path)
 	if err != nil {
-		return "", err
+		return nil, "", err
+	}
+	root, err := os.OpenRoot(dir)
+	return root, name, err
+}
+
+func openRootFile(roots []string, path string) (*os.File, os.FileInfo, error) {
+	root, name, err := rootedPath(roots, path)
+	if err != nil {
+		return nil, nil, err
 	}
 	defer root.Close()
+	stat, err := root.Stat(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !stat.Mode().IsRegular() {
+		return nil, nil, fmt.Errorf("只能读取普通文件")
+	}
 	f, err := root.Open(name)
+	return f, stat, err
+}
+
+func statRootFile(ctx context.Context, roots []string, path string) (string, error) {
+	f, info, err := openRootFile(roots, path)
 	if err != nil {
 		return "", err
 	}
 	defer f.Close()
-	stat, err := f.Stat()
+	// Bound the scan to the initial size even if a log keeps growing.
+	lines, err := countFileLines(ctx, io.LimitReader(f, info.Size()))
 	if err != nil {
 		return "", err
 	}
-	if !stat.Mode().IsRegular() {
-		return "", fmt.Errorf("只能读取普通文件")
-	}
-	q, err := url.ParseQuery(u.RawQuery)
+	current, err := f.Stat()
 	if err != nil {
 		return "", err
 	}
-	if len(q) > 1 {
-		return "", fmt.Errorf("offset 和 line 只能选择一个")
+	if !sameWorkspaceEntry(info, current) {
+		return "", appError("workspace.changed")
 	}
-	var reader io.Reader = f
-	for key, values := range q {
-		if len(values) != 1 {
-			return "", fmt.Errorf("范围参数重复")
+	data, err := json.Marshal(map[string]any{
+		"file": path, "name": info.Name(), "size": info.Size(), "totalLines": lines,
+		"modifiedAt": info.ModTime().UTC(), "mode": info.Mode().String(),
+	})
+	return string(data), err
+}
+
+// Count LF separators without buffering individual lines, even for a file
+// consisting of one long line. Match readLines for unterminated final lines.
+func countFileLines(ctx context.Context, r io.Reader) (int64, error) {
+	buf := make([]byte, 64<<10)
+	var lines int64
+	var unterminated bool
+	for {
+		if err := ctx.Err(); err != nil {
+			return 0, err
 		}
-		left, right, ok := strings.Cut(values[0], "-")
-		a, e1 := strconv.ParseInt(left, 10, 64)
-		b, e2 := strconv.ParseInt(right, 10, 64)
-		if !ok || e1 != nil || e2 != nil || a < 0 || b < a {
-			return "", fmt.Errorf("范围无效：%s", values[0])
+		n, err := r.Read(buf)
+		if n > 0 {
+			lines += int64(bytes.Count(buf[:n], []byte{'\n'}))
+			unterminated = buf[n-1] != '\n'
 		}
-		switch key {
-		case "offset":
-			if a > stat.Size() {
-				return "", fmt.Errorf("offset 超出文件范围")
+		if err == io.EOF {
+			if unterminated {
+				lines++
 			}
-			reader = io.NewSectionReader(f, a, b-a)
-		case "line":
-			if a < 1 {
-				return "", fmt.Errorf("行号从 1 开始")
-			}
-			return readLines(ctx, f, a, b)
-		default:
-			return "", fmt.Errorf("未知文件范围 %s", key)
+			return lines, ctx.Err()
+		}
+		if err != nil {
+			return 0, err
 		}
 	}
-	data, err := io.ReadAll(io.LimitReader(reader, maxResourceBytes+1))
+}
+
+func readRootFile(ctx context.Context, roots []string, path, lines, keyword string) (string, error) {
+	f, _, err := openRootFile(roots, path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	if keyword != "" {
+		return grepLines(ctx, f, keyword)
+	}
+	if lines != "" {
+		left, right, ok := strings.Cut(lines, ",")
+		start, e1 := strconv.ParseInt(left, 10, 64)
+		end, e2 := strconv.ParseInt(right, 10, 64)
+		if !ok || e1 != nil || e2 != nil || start < 1 || end < start {
+			return "", fmt.Errorf("lines 需要起止行号，例如 lines=1,10（从 1 开始，含首尾）")
+		}
+		return readLines(ctx, f, start, end)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxResourceBytes+1))
 	if err != nil {
 		return "", err
 	}
@@ -133,12 +166,61 @@ func readLines(ctx context.Context, r io.Reader, start, end int64) (string, erro
 			continue
 		case io.EOF:
 			if line < start || line == start && len(part) == 0 && out.Len() == 0 {
-				return "", fmt.Errorf("line 起点超出文件范围")
+				return "", fmt.Errorf("lines 起点超出文件范围")
 			}
 			return formatResource(out.Bytes()), nil
 		default:
 			return "", err
 		}
+	}
+	return formatResource(out.Bytes()), nil
+}
+
+func grepLines(ctx context.Context, r io.Reader, keyword string) (string, error) {
+	needle := []byte(keyword)
+	reader := bufio.NewReaderSize(r, max(4096, len(needle)))
+	var out bytes.Buffer
+	var preview, window []byte
+	matched := false
+	for line := 1; ; {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		part, err := reader.ReadSlice('\n')
+		if err != nil && err != io.EOF && err != bufio.ErrBufferFull {
+			return "", err
+		}
+		// Keep only the printable prefix of a long line. Continue searching
+		// the rest with enough overlap for matches spanning two buffers.
+		preview = append(preview, part[:min(len(part), maxResourceBytes+1-len(preview))]...)
+		if !matched {
+			window = append(window, part...)
+			matched = bytes.Contains(window, needle)
+		}
+		if err == bufio.ErrBufferFull {
+			if !matched {
+				overlap := len(needle) - 1
+				copy(window, window[len(window)-overlap:])
+				window = window[:overlap]
+			}
+			continue
+		}
+		if matched {
+			if out.Len() != 0 {
+				out.WriteByte('\n')
+			}
+			fmt.Fprintf(&out, "%d: ", line)
+			out.Write(bytes.TrimSuffix(bytes.TrimSuffix(preview, []byte("\n")), []byte("\r")))
+		}
+		if err == io.EOF || out.Len() > maxResourceBytes {
+			break
+		}
+		line++
+		matched = false
+		preview, window = preview[:0], window[:0]
+	}
+	if out.Len() == 0 {
+		return "未找到匹配行", nil
 	}
 	return formatResource(out.Bytes()), nil
 }
@@ -156,94 +238,23 @@ func writeRootFile(roots []string, path, text string) error {
 	return replaceRootFile(root, name, text, info)
 }
 
-type textChange struct {
-	OldText string `json:"oldText"`
-	NewText string `json:"newText"`
-}
-
-func editRootFile(roots []string, path string, changes []textChange) error {
-	root, name, err := rootedPath(roots, path)
+func readPatchSource(root *os.Root, name string) (string, error) {
+	f, err := root.Open(name)
 	if err != nil {
-		return err
+		return "", err
 	}
-	defer root.Close()
-	info, err := rootFileInfo(root, name)
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxResourceBytes+1))
 	if err != nil {
-		return err
+		return "", err
 	}
-	var original string
-	if info != nil {
-		f, err := root.Open(name)
-		if err != nil {
-			return err
-		}
-		data, err := io.ReadAll(io.LimitReader(f, maxResourceBytes+1))
-		f.Close()
-		if err != nil {
-			return err
-		}
-		if len(data) > maxResourceBytes {
-			return fmt.Errorf("待编辑文件超过大小限制")
-		}
-		if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
-			return fmt.Errorf("只能编辑 UTF-8 文本文件")
-		}
-		original = string(data)
+	if len(data) > maxResourceBytes {
+		return "", fmt.Errorf("待编辑文件超过大小限制")
 	}
-	updated, err := applyTextChanges(original, changes)
-	if err != nil {
-		return err
+	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+		return "", fmt.Errorf("只能编辑 UTF-8 文本文件")
 	}
-	if strings.IndexByte(updated, 0) >= 0 {
-		return fmt.Errorf("替换结果不能包含 NUL 字节")
-	}
-	if info != nil && updated == original {
-		return nil
-	}
-	return replaceRootFile(root, name, updated, info)
-}
-
-func applyTextChanges(original string, changes []textChange) (string, error) {
-	if original == "" && len(changes) == 1 && changes[0].OldText == "" {
-		return changes[0].NewText, nil
-	}
-	type replacement struct {
-		start, end int
-		text       string
-	}
-	replacements := make([]replacement, 0, len(changes))
-	size := len(original)
-	for i, change := range changes {
-		if change.OldText == "" {
-			return "", fmt.Errorf("第 %d 处修改的 oldText 只能在创建文件或编辑空文件时留空", i+1)
-		}
-		start := strings.Index(original, change.OldText)
-		if start < 0 {
-			return "", fmt.Errorf("第 %d 处修改找不到 oldText", i+1)
-		}
-		if strings.Contains(original[start+1:], change.OldText) {
-			return "", fmt.Errorf("第 %d 处修改的 oldText 出现多次，请包含更多上下文", i+1)
-		}
-		end := start + len(change.OldText)
-		replacements = append(replacements, replacement{start, end, change.NewText})
-		size += len(change.NewText) - len(change.OldText)
-	}
-	if size > maxResourceBytes {
-		return "", fmt.Errorf("文件写入超过大小限制")
-	}
-	slices.SortFunc(replacements, func(a, b replacement) int { return a.start - b.start })
-	var updated strings.Builder
-	end := 0
-	for _, change := range replacements {
-		if change.start < end {
-			return "", fmt.Errorf("修改的范围互相重叠")
-		}
-		updated.WriteString(original[end:change.start])
-		updated.WriteString(change.text)
-		end = change.end
-	}
-	updated.WriteString(original[end:])
-	return updated.String(), nil
+	return string(data), nil
 }
 
 func rootFileInfo(root *os.Root, name string) (os.FileInfo, error) {
@@ -255,7 +266,7 @@ func rootFileInfo(root *os.Root, name string) (os.FileInfo, error) {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("只能编辑普通文件")
+		return nil, fmt.Errorf("只能操作普通文件")
 	}
 	return info, nil
 }

@@ -290,6 +290,14 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (textInputActive() && currentInputConnection != null) {
+            // scrcpy delivers a desktop IME commit via the clipboard and KEYCODE_PASTE.
+            if (keyCode == KeyEvent.KEYCODE_PASTE || (keyCode == KeyEvent.KEYCODE_V &&
+                    (event.hasModifiers(KeyEvent.META_CTRL_ON) || event.hasModifiers(KeyEvent.META_META_ON)))) {
+                if (event.getRepeatCount() == 0) {
+                    currentInputConnection.performContextMenuAction(android.R.id.paste);
+                }
+                return true;
+            }
             if (keyCode == KeyEvent.KEYCODE_DEL || keyCode == KeyEvent.KEYCODE_ENTER) {
                 return currentInputConnection.sendKeyEvent(event);
             }
@@ -332,7 +340,7 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
                 outAttrs.inputType |= InputType.TYPE_NUMBER_FLAG_DECIMAL;
             }
         } else {
-            outAttrs.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+            outAttrs.inputType = InputType.TYPE_CLASS_TEXT;
             if (editor.multiline) {
                 outAttrs.inputType |= InputType.TYPE_TEXT_FLAG_MULTI_LINE;
             }

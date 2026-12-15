@@ -66,6 +66,7 @@
   "claude-sonnet-5": {"id": "claude-sonnet-5", "provider": "anthropic", "limit": {"context": 1000000, "input": 1000000, "output": 128000}, "modalities": {"input": ["text", "image", "pdf"], "output": ["text"]}, "reasoning": true},
   "claude-sonnet-5-5": {"id": "claude-sonnet-5-5", "provider": "anthropic", "limit": {"context": 1000000, "input": 1000000, "output": 128000}, "modalities": {"input": ["text", "image", "pdf"], "output": ["text"]}, "reasoning": true},
   "clef": {"id": "clef", "provider": "cloudflare", "limit": {"context": 65536, "input": 65536, "output": 0}, "modalities": {"input": ["text", "image"], "output": ["text"]}, "reasoning": false},
+  "clef-2": {"id": "clef-2", "provider": "cloudflare", "limit": {"context": 65536, "input": 65536, "output": 0}, "modalities": {"input": ["text", "image"], "output": ["text"]}, "reasoning": false},
   "clef-flash": {"id": "clef-flash", "provider": "cloudflare", "limit": {"context": 262144, "input": 262144, "output": 0}, "modalities": {"input": ["text", "image"], "output": ["text"]}, "reasoning": false},
   "cobuddy": {"id": "cobuddy", "provider": "baidu", "limit": {"context": 131072, "input": 131072, "output": 65536}, "modalities": {"input": ["text"], "output": ["text"]}, "reasoning": true},
   "codestral-22b-v0.1": {"id": "codestral-22b-v0.1", "provider": "mistral", "limit": {"context": 32768, "input": 32768, "output": 8192}, "modalities": {"input": ["text"], "output": ["text"]}, "reasoning": false},

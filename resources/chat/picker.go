@@ -26,8 +26,16 @@ var knownModels = map[providerProtocol][]string{
 
 var effortOptions = []string{"minimal", "low", "medium", "high"}
 
+func (p providerChannel) imageMode() bool {
+	model := lookupPickerModel(p.Model)
+	return p.Protocol != protocolClaude && model.imageOutput && (model.imageOnly || !p.TextOnly)
+}
+
 func (m *Mod) supportsEffort() bool {
 	channel := m.settings.activeProvider()
+	if channel.imageMode() {
+		return false
+	}
 	switch channel.Protocol {
 	case protocolOpenAIResponses:
 		return responsesEffort(channel.Model, "low") != ""
@@ -107,6 +115,36 @@ func (m *Mod) renderPickerLabels() {
 	effortLabel.SetText(label)
 	effortLabel.SetHidden(label == "")
 	m.node("model-trigger").SetAttribute("aria-label", buttonLabel)
+	m.renderImageMode(channel)
+}
+
+func (m *Mod) renderImageMode(channel providerChannel) {
+	model := lookupPickerModel(channel.Model)
+	active := channel.imageMode()
+	button := m.node("image-mode")
+	button.SetHidden(!model.imageOutput || model.imageOnly || channel.Protocol == protocolClaude)
+	button.SetAttribute("aria-pressed", strconv.FormatBool(active))
+	m.node("image-mode-label").SetHidden(!active || !model.imageOnly)
+	m.node("approval-anchor").SetHidden(active)
+	m.node("attach-anchor").SetHidden(active && !slices.Contains(model.capabilities, "image"))
+	m.node("attach-file").SetHidden(active)
+	prompt, send, attach := "prompt.placeholder", "composer.send", "attachment.add"
+	if active {
+		prompt, send, attach = "image.prompt", "image.generate", "image.addReference"
+	}
+	m.node("prompt").SetAttribute("placeholder", m.tr(prompt))
+	m.node("send").SetAttribute("aria-label", m.tr(send))
+	m.node("attach").SetAttribute("aria-label", m.tr(attach))
+}
+
+func (m *Mod) toggleImageMode() {
+	channel := m.settings.activeProvider()
+	model := lookupPickerModel(channel.Model)
+	if !model.imageOutput || model.imageOnly || channel.Protocol == protocolClaude {
+		return
+	}
+	channel.TextOnly = !channel.TextOnly
+	m.savePickerSelection(channel)
 }
 
 type modelChoice struct {
@@ -131,6 +169,11 @@ func (m *Mod) renderModelList(query string) {
 		for _, model := range channel.Models {
 			label := model + " · " + channel.Name
 			entry := lookupPickerModel(model)
+			capabilities := entry.capabilities
+			if entry.imageOutput && channel.Protocol != protocolClaude {
+				capabilities = append(slices.Clip(capabilities), "generation")
+				label += " · " + m.tr("model.capability.generation")
+			}
 			family := entry.family
 			if family.name == "" {
 				family.name = other
@@ -141,7 +184,7 @@ func (m *Mod) renderModelList(query string) {
 			if family.name != other && len(groups[family.name]) == 0 {
 				families = append(families, family)
 			}
-			groups[family.name] = append(groups[family.name], modelChoice{channel.ID, model, channel.Name, entry.capabilities})
+			groups[family.name] = append(groups[family.name], modelChoice{channel.ID, model, channel.Name, capabilities})
 		}
 	}
 	if len(groups[other]) > 0 {
@@ -195,6 +238,11 @@ func (m *Mod) appendModelCapabilities(option module.HTMLNode, capabilities []str
 		item.RemoveAttribute("id")
 		item.SetHidden(false)
 		item.SetAttribute("class", "model-capability capability-"+capability)
+		if capability == "generation" {
+			item.SetText(m.tr("image.mode"))
+			icons.Append(item)
+			continue
+		}
 		icon := m.child(item, "capability-icon")
 		icon.RemoveAttribute("id")
 		icon.SetAttribute("src", "icon://model-"+capability+suffix)
@@ -269,6 +317,9 @@ func (m *Mod) chooseModel(id string) {
 	channel, ok := m.savedProvider(choice.channelID)
 	if !ok || !channel.Enabled {
 		return
+	}
+	if channel.Model != choice.model {
+		channel.TextOnly = false
 	}
 	channel.Model = choice.model
 	if !m.savePickerSelection(channel) {

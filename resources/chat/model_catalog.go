@@ -21,7 +21,8 @@ type catalogModel struct {
 	Provider   string      `json:"provider"`
 	Limit      modelLimits `json:"limit"`
 	Modalities struct {
-		Input []string `json:"input"`
+		Input  []string `json:"input"`
+		Output []string `json:"output"`
 	} `json:"modalities"`
 	Reasoning bool `json:"reasoning"`
 }
@@ -47,7 +48,7 @@ func catalogLimits(model string) modelLimits {
 }
 
 // Providers sometimes omit separators (hy4flash) or add routing prefixes
-// (cn:deepseek-v4.1-flash). Keep these aliases local to the picker.
+// (cn:deepseek-v4.1-flash). Always send the original ID to the API.
 var pickerSeparators = strings.NewReplacer("-", "", "_", "")
 
 type pickerFamily struct {
@@ -58,6 +59,8 @@ type pickerFamily struct {
 type pickerModel struct {
 	family       pickerFamily
 	capabilities []string
+	imageOutput  bool
+	imageOnly    bool
 }
 
 var pickerCatalog = sync.OnceValue(func() map[string]pickerModel {
@@ -74,6 +77,10 @@ var pickerCatalog = sync.OnceValue(func() map[string]pickerModel {
 		if model.Reasoning {
 			entry.capabilities = append(entry.capabilities, "reasoning")
 		}
+		entry.imageOutput = slices.Contains(model.Modalities.Output, "image")
+		// GPT Image uses the Images API even when the catalog includes text
+		// in its output modalities (e.g. gpt-image-1.5).
+		entry.imageOnly = entry.imageOutput && (!slices.Contains(model.Modalities.Output, "text") || strings.HasPrefix(id, "gpt-image-"))
 		models[pickerSeparators.Replace(id)] = entry
 		counts[family]++
 	}
@@ -105,6 +112,16 @@ func lookupPickerModel(model string) pickerModel {
 		if entry, ok := models[pickerSeparators.Replace(base)]; ok {
 			return entry
 		}
+	}
+	// Dedicated image models can appear in /models before the catalog
+	// refreshes. Don't infer generation from a generic "image" substring.
+	switch {
+	case strings.HasPrefix(id, "gpt-image-"), id == "chatgpt-image-latest":
+		return pickerModel{pickerFamily{"GPT", "openai"}, []string{"text", "image"}, true, true}
+	case id == "dall-e-2", id == "dall-e-3":
+		return pickerModel{pickerFamily{"DALL·E", "openai"}, []string{"text"}, true, true}
+	case id == "gemini-2.5-flash-image-preview", id == "gemini-2.0-flash-preview-image-generation":
+		return pickerModel{pickerFamily{"Gemini", "google"}, []string{"text", "image"}, true, false}
 	}
 	// A family match alone cannot establish the capabilities of a variant.
 	if end := strings.IndexAny(id, "-_"); end >= 0 {

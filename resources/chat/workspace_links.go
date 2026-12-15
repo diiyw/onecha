@@ -15,7 +15,7 @@ import (
 const workspaceLinkPrefix = "workspace-file-"
 
 // One reply can mention a file many times as it streams. Only look up explicit
-// references, and use successful edit results to recognize names in prose.
+// references, and use successful file operations to recognize names in prose.
 type workspaceLinks struct {
 	m       *Mod
 	checked map[string]string
@@ -59,10 +59,24 @@ func (l *workspaceLinks) remember(activity toolActivity) {
 	}
 	// A tool can create a file mentioned earlier in this reply.
 	clear(l.checked)
-	if activity.caption().Key != "tool.editFile" {
+	key := activity.caption().Key
+	if key == "tool.moveFile" || key == "tool.deleteFile" {
+		for name := range l.saved {
+			if l.lookup(name) == "" {
+				delete(l.saved, name)
+			}
+		}
+	}
+	var prefix string
+	switch key {
+	case "tool.createFile", "tool.writeFile", "tool.editFile":
+		prefix = fileSavedPrefix
+	case "tool.moveFile":
+		prefix = fileMovedPrefix
+	default:
 		return
 	}
-	name, ok := strings.CutPrefix(activity.Output, editSavedPrefix)
+	name, ok := strings.CutPrefix(activity.Output, prefix)
 	if !ok || name == "" {
 		return
 	}
@@ -90,8 +104,12 @@ func (l *workspaceLinks) linkURL(node module.HTMLNode, u *url.URL) {
 		return
 	}
 	switch u.Scheme {
-	case "file":
-		l.link(node, l.lookup(fileResourcePath(u)))
+	case "fs":
+		if u.Host == "read" {
+			if q, err := fsQuery(u); err == nil {
+				l.link(node, l.lookup(q.Get("file")))
+			}
+		}
 	case "":
 		if u.Host == "" && u.Path != "" {
 			l.link(node, l.lookup(u.Path))

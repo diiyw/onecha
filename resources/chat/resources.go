@@ -21,7 +21,6 @@ import (
 
 const maxResourceBytes = 1 << 20
 const maxSkillBytes = 1 << 20
-const editSavedPrefix = "已保存 "
 
 // Each turn owns a snapshot and its MCP connections. Workers never read the UI's
 // mutable settings or discovery maps.
@@ -115,8 +114,10 @@ func (r *toolRuntime) toolLabel(entry tool, args json.RawMessage) toolCaption {
 		switch u.Scheme {
 		case "http", "https":
 			return toolCaption{Key: "tool.request", Arg: strings.ToUpper(u.Scheme)}
-		case "file":
-			return toolCaption{Key: "tool.readFile"}
+		case "fs":
+			if op, ok := fsOperations[u.Host]; ok {
+				return toolCaption{Key: op.caption}
+			}
 		case "skill":
 			if u.Host != "" {
 				return toolCaption{Key: "tool.skillNamed", Arg: u.Host}
@@ -149,8 +150,6 @@ func builtinToolCaption(name string) toolCaption {
 	switch name {
 	case "shell":
 		return toolCaption{Arg: "Shell"}
-	case "edit":
-		return toolCaption{Key: "tool.editFile"}
 	case "use":
 		return toolCaption{Key: "tool.resource"}
 	default:
@@ -170,8 +169,11 @@ func (r *toolRuntime) use(ctx context.Context, uri string, flags map[string]stri
 		return "", fmt.Errorf("请求选项只适用于 HTTP URL")
 	}
 	switch u.Scheme {
-	case "file":
-		return r.readFile(ctx, u)
+	case "fs":
+		if strings.Contains(uri, "#") {
+			return "", fmt.Errorf("fs 参数中的 # 请编码为 %%23")
+		}
+		return r.useFS(ctx, u)
 	case "http", "https":
 		if r.approve != nil {
 			detail := uri
@@ -286,29 +288,6 @@ func (r *toolRuntime) call(ctx context.Context, t tool, args json.RawMessage) (s
 			flags["header:"+k] = v
 		}
 		return r.use(ctx, input.URI, flags)
-	case "edit":
-		if err := validateArguments(t.Schema, args); err != nil {
-			return "", err
-		}
-		var input struct {
-			Path    string
-			Changes []textChange
-		}
-		if err := json.Unmarshal(args, &input); err != nil {
-			return "", err
-		}
-		if r.approve != nil {
-			if err := r.approve(ctx, "edit "+string(args)); err != nil {
-				return "", err
-			}
-		}
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
-		if err := editRootFile(r.fileRoots, input.Path, input.Changes); err != nil {
-			return "", err
-		}
-		return editSavedPrefix + input.Path, nil
 	case "shell":
 		var input shellRequest
 		if err := json.Unmarshal(args, &input); err != nil {
@@ -507,5 +486,5 @@ func (r *toolRuntime) list() string {
 }
 
 func builtinCommandNames() map[string]struct{} {
-	return map[string]struct{}{"list": {}, "use": {}, "shell": {}, "edit": {}}
+	return map[string]struct{}{"list": {}, "use": {}, "shell": {}}
 }

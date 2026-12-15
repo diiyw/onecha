@@ -21,7 +21,7 @@ import (
 
 // workerResult carries one background outcome back to the Onix thread.
 type workerResult struct {
-	workspace    func()
+	fileDone     func()
 	thumbnail    *thumbnail
 	approval     *toolApproval
 	retry        *retryConfirmation
@@ -33,6 +33,7 @@ type workerResult struct {
 	id           string
 	reasoning    string
 	text         string
+	generated    []generatedImage
 	stopped      bool
 	toolStatus   toolStatus
 	tools        []tool
@@ -101,14 +102,17 @@ type Mod struct {
 	startupPluginsPending bool
 	updates               updateState
 
-	picker        composerPicker
-	drawerPage    drawerPage
-	historyLoaded bool
-	historyQuery  string
-	historySwipe  rowSwipe
-	dragging      bool
-	dragStart     float32
-	dragSamples   []drawerSample
+	picker           composerPicker
+	drawerPage       drawerPage
+	historyLoaded    bool
+	historyDay       time.Time
+	historyZone      host.TimeZone
+	historyNextCheck time.Time
+	historyQuery     string
+	historySwipe     rowSwipe
+	dragging         bool
+	dragStart        float32
+	dragSamples      []drawerSample
 }
 
 func (m *Mod) Install(c *module.Context) error {
@@ -205,6 +209,7 @@ func (m *Mod) Update(*module.Context, module.Tick) error {
 	}
 	m.drainResults()
 	m.pollHost()
+	m.refreshHistoryDate()
 	m.refreshWorkspace()
 	m.updateSelection()
 	return m.syncTranscriptScroll()
@@ -641,7 +646,13 @@ func (m *Mod) onClick(id string) {
 	case "settings-scrim":
 		m.dismissDrawer()
 	case "attach":
-		m.setAttachMenu(true)
+		if m.settings.activeProvider().imageMode() {
+			m.pickReferenceImage()
+		} else {
+			m.setAttachMenu(true)
+		}
+	case "image-mode":
+		m.toggleImageMode()
 	case "attach-scrim":
 		m.setAttachMenu(false)
 	case "attach-image":

@@ -2,6 +2,7 @@ package chat
 
 import (
 	"encoding/json"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -11,7 +12,7 @@ import (
 	"time"
 )
 
-func TestWorkspaceLinksAfterEdit(t *testing.T) {
+func TestWorkspaceLinksAfterCreate(t *testing.T) {
 	m, transcript := newStreamingChat(t)
 	dir := t.TempDir()
 	m.settings.FileRoots = []string{dir}
@@ -20,22 +21,25 @@ func TestWorkspaceLinksAfterEdit(t *testing.T) {
 	}
 	r := m.toolRuntime()
 	defer r.close()
-	output, err := callTool(t, r, "edit", json.RawMessage(`{"path":"docs/总结 1.md","changes":[{"oldText":"","newText":"# 成果"}]}`))
+	const name = "docs/总结 1.md"
+	uri := "fs://create?file=" + url.QueryEscape(name) + "&diff=" + url.QueryEscape("@@ -0,0 +1 @@\n+# 成果\n")
+	args, _ := json.Marshal(map[string]string{"uri": uri})
+	output, err := callTool(t, r, "use", json.RawMessage(args))
 	if err != nil {
 		t.Fatal(err)
 	}
 	chat := m.active
-	m.applyResult(workerResult{chat: chat, kind: "tool-start", activity: toolActivity{Name: "edit", Status: toolRunning}})
+	caption := r.toolLabel(r.tools["use"], args)
+	m.applyResult(workerResult{chat: chat, kind: "tool-start", activity: toolActivity{Caption: caption, Status: toolRunning}})
 	m.applyResult(workerResult{chat: chat, kind: "tool-done", toolStatus: toolComplete, text: output})
 	m.applyResult(workerResult{chat: chat, kind: "round-start"})
-	const name = "docs/总结 1.md"
 	// The plain-text paragraph is reused on each delta.
 	for _, fragment := range []string{"已保存 docs/总", "结 1.md", "。"} {
 		m.applyDelta(workerResult{chat: chat, text: fragment})
 		m.renderAnswer(chat)
 	}
 	first := workspaceLinkPrefix + strconv.FormatUint(m.workspaceLinkID, 10)
-	m.applyDelta(workerResult{chat: chat, text: "\n\n[查看](./docs/总结%201.md) 和 [源码](file://docs/总结%201.md)"})
+	m.applyDelta(workerResult{chat: chat, text: "\n\n[查看](./docs/总结%201.md) 和 [源码](fs://read?file=docs/总结%201.md&lines=1,2)"})
 	m.renderAnswer(chat)
 	m.onClick("tool-group-toggle-0")
 	m.onClick("tool-toggle-0")
@@ -69,7 +73,7 @@ func TestWorkspaceLinksAfterEdit(t *testing.T) {
 		}
 	}
 	open()
-	if p := m.workspace.preview; p == nil || p.text != "# 成果" {
+	if p := m.workspace.preview; p == nil || p.text != "# 成果\n" {
 		t.Fatalf("unexpected preview: %+v", p)
 	}
 	m.onClick("ws-back")
@@ -109,10 +113,11 @@ func TestWorkspaceLinksOnlyForLocalFiles(t *testing.T) {
 	m.active.Messages = []message{
 		{Role: "user", Text: "查看 `notes.md`"},
 		{Role: "assistant", Parts: []messagePart{
-			{kind: partTool, tool: toolActivity{Name: "edit", Status: toolComplete, Output: "已保存 notes.md"}},
+			{kind: partTool, tool: toolActivity{Caption: toolCaption{Key: "tool.writeFile"}, Status: toolComplete, Output: "已保存 notes.md"}},
 			{kind: partText, text: "other/notes.md notes.md.bak mynotes.md\n\n" +
 				"[`notes.md`](https://example.com/) \n\n```\nnotes.md\n```\n\n" +
 				"[外部](../private.md) [越界](%2E%2E/private.md) [无效](other://notes.md) " +
+				"[旧链接](file://notes.md) [删除](fs://delete?file=notes.md) [外部](fs://read?file=../private.md) " +
 				"`outside/private.md` `missing.md` `" + filepath.Join(parent, "private.md") + "`"},
 		}},
 	}

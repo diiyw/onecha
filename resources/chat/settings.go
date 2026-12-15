@@ -46,6 +46,7 @@ type providerChannel struct {
 	Name       string                       `json:"name"`
 	Enabled    bool                         `json:"enabled"`
 	Models     []string                     `json:"models"`
+	TextOnly   bool                         `json:"textOnly,omitempty"`
 	SecretID   string                       `json:"secretId,omitempty"`
 	Compaction map[string]compactionOptions `json:"compaction,omitempty"`
 }

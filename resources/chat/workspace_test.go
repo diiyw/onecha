@@ -2,7 +2,6 @@ package chat
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"image"
 	"image/png"
@@ -24,14 +23,14 @@ func TestWorkspaceToolRoot(t *testing.T) {
 	if len(r.fileRoots) != 1 || r.fileRoots[0] != dir {
 		t.Fatal(r.fileRoots)
 	}
-	if _, err := callTool(t, r, "edit", json.RawMessage(`{"path":"report.md","changes":[{"oldText":"","newText":"# 中文报告"}]}`)); err != nil {
+	if _, err := callTool(t, r, "use", map[string]string{"uri": "fs://create?file=report.md&diff=@@%20-0,0%20%2B1%20@@%0A%2B%23%20中文报告%0A"}); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := listWorkspace(dir, ".")
 	if err != nil || len(entries) != 1 || entries[0].Name() != "report.md" {
 		t.Fatal(entries, err)
 	}
-	if _, err := callTool(t, r, "edit", json.RawMessage(`{"path":"../../private/settings.json","changes":[{"oldText":"","newText":"x"}]}`)); err == nil {
+	if _, err := callTool(t, r, "use", map[string]string{"uri": "fs://create?file=../../private/settings.json&diff="}); err == nil {
 		t.Fatal("edited private settings")
 	}
 	if shellAvailable() && runtime.GOOS != "windows" {
@@ -41,7 +40,7 @@ func TestWorkspaceToolRoot(t *testing.T) {
 		if _, err = callTool(t, r, "shell", map[string]string{"command": "printf ok > file.txt", "cwd": "sub"}); err != nil {
 			t.Fatal(err)
 		}
-		for uri, want := range map[string]string{"file://shell.txt/": "hi", "file://sub/file.txt": "ok"} {
+		for uri, want := range map[string]string{"fs://read?file=shell.txt": "hi", "fs://read?file=sub/file.txt": "ok"} {
 			if got, err := callTool(t, r, "use", map[string]string{"uri": uri}); err != nil || got != want {
 				t.Fatal(got, err)
 			}

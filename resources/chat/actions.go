@@ -297,7 +297,7 @@ func (m *Mod) enabledTools() map[string]tool {
 			Builtin: "use",
 			Description: `调用工具用 mcp://服务/工具 或 plugin://插件/工具，查询字符串传参。读取技能用 skill://名称。HTTP(S) 默认 GET，POST 可传 headers 和 body。
 文件操作的 uri（查询参数值须 URL 编码，尤其是 &、+、#、%、换行）：
-fs://stat?file=路径 返回 JSON 文件信息，包括字节数 size、总行数 totalLines、修改时间 modifiedAt 和权限 mode。
+fs://stat?file=路径 返回 JSON，包含类型 type（file 或 directory）、修改时间 modifiedAt 和权限 mode。普通文件另含字节数 size 和总行数 totalLines。用 file=. 查询工作空间根目录，不列出目录内容。
 fs://read?file=路径 读取全文，可加 &lines=100,200（从 1 开始，含首尾）。
 fs://grep?file=路径&keyword=关键词 按字面搜索，区分大小写，返回行号和原文。
 fs://create?file=路径&diff=补丁 新建文件，从空内容开始，例 fs://create?file=a.txt&diff=@@%20-0,0%20%2B1%20@@%0A%2Bhello%0A。diff= 创建空文件。

@@ -70,8 +70,8 @@ func makeClaudeRequest(request chatRequest) claudeRequest {
 	out := claudeRequest{Model: request.Model, MaxTokens: maxTokens, Stream: request.Stream}
 	if claudeSupportsEffort(request.Model) && request.ReasoningEffort != "" {
 		effort := request.ReasoningEffort
-		if effort == "minimal" {
-			effort = "low"
+		if effort == "xhigh" && (request.Model == "claude-sonnet-4-6" || request.Model == "claude-opus-4-6") {
+			effort = "high"
 		}
 		out.Thinking = map[string]string{"type": "adaptive", "display": "summarized"}
 		out.OutputConfig = map[string]string{"effort": effort}

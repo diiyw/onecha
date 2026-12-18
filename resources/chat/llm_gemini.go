@@ -52,16 +52,14 @@ type geminiFunction struct {
 func geminiThinkingLevel(model, effort string) string {
 	model = strings.TrimPrefix(model, "models/")
 	switch model {
-	case "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3-flash-preview":
-	case "gemini-4-carbon", "gemini-4-argon", "gemini-4-hydrogen", "gemini-4-neon", "gemini-3.8-flash", "gemini-3.1-pro-preview":
-		if effort == "minimal" {
-			effort = "low"
+	case "gemini-4-hydrogen", "gemini-4-neon":
+	case "gemini-4-carbon", "gemini-4-argon", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite",
+		"gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemini-3.1-pro-preview":
+		if effort == "xhigh" {
+			effort = "high"
 		}
 	case "gemini-3-pro-preview":
-		switch effort {
-		case "minimal":
-			effort = "low"
-		case "medium":
+		if effort == "medium" || effort == "xhigh" {
 			effort = "high"
 		}
 	default:

@@ -154,6 +154,11 @@ func (s *store) load() Settings {
 			}
 		}
 	}
+	for i := range stored.Channels {
+		if stored.Channels[i].Effort == "minimal" {
+			stored.Channels[i].Effort = "low"
+		}
+	}
 	for _, server := range stored.MCP {
 		stored.Plugins = append(stored.Plugins, newMCPPlugin(server.Name, server.URL, server.Enabled))
 	}

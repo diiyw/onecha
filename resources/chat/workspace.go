@@ -124,7 +124,7 @@ func changeWorkspaceEntry(root *os.Root, source, dest string, selected os.FileIn
 	return root.Rename(source, dest)
 }
 
-// Copies, imports and PDF exports are create-only, even for binary data.
+// Copies, imports and exports are create-only, even for binary data.
 func createWorkspaceFile(root *os.Root, path string, write func(io.Writer) error) error {
 	// Serialize creation with the existence check and rename in changeWorkspaceEntry.
 	rootFileCommit.Lock()
@@ -170,9 +170,14 @@ func copyWorkspaceFile(from, to *os.Root, source, dest string) error {
 }
 
 type workspacePreview struct {
-	info   os.FileInfo
-	text   string
-	pixels *image.RGBA
+	info      os.FileInfo
+	text      string
+	pixels    *image.RGBA
+	renderErr error
+}
+
+func svgFile(name string) bool {
+	return strings.EqualFold(filepath.Ext(name), ".svg")
 }
 
 func markdownFile(name string) bool {
@@ -184,6 +189,15 @@ func markdownFile(name string) bool {
 }
 
 func readWorkspacePreview(root *os.Root, path string) (*workspacePreview, error) {
+	p, err := readWorkspaceFile(root, path)
+	if err == nil && svgFile(path) && p.pixels == nil {
+		// Keep malformed SVGs editable so the user can repair the source.
+		p.pixels, p.renderErr = renderWorkspaceSVG(p.text, true)
+	}
+	return p, err
+}
+
+func readWorkspaceFile(root *os.Root, path string) (*workspacePreview, error) {
 	info, err := root.Lstat(path)
 	if err != nil {
 		return nil, err

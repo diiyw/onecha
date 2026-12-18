@@ -446,6 +446,10 @@ func (c *llmClient) stream(ctx context.Context, provider ProviderConfig, apiKey 
 	case protocolGemini:
 		payload = makeGeminiRequest(request)
 	default:
+		// Apply known OpenAI limits but pass through effort for custom chat models.
+		if effort := responsesEffort(request.Model, request.ReasoningEffort); effort != "" {
+			request.ReasoningEffort = effort
+		}
 		if endpoint.Hostname() == "api.openai.com" {
 			request.StreamOptions = &chatStreamOptions{IncludeUsage: true}
 		}

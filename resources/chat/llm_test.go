@@ -69,6 +69,40 @@ func TestListProviderModels(t *testing.T) {
 	}
 }
 
+func TestExtraHighEffortRequests(t *testing.T) {
+	for _, tc := range []struct {
+		protocol providerProtocol
+		model    string
+		want     string
+	}{
+		{protocolOpenAI, "my-model", `"reasoning_effort":"xhigh"`},
+		{protocolOpenAI, "o4-mini", `"reasoning_effort":"high"`},
+		{protocolOpenAIResponses, "gpt-5.2", `"reasoning":{"effort":"xhigh"}`},
+		{protocolOpenAIResponses, "gpt-5-mini", `"reasoning":{"effort":"high"}`},
+		{protocolClaude, "claude-opus-4-7", `"output_config":{"effort":"xhigh"}`},
+		{protocolClaude, "claude-sonnet-4-6", `"output_config":{"effort":"high"}`},
+		{protocolGemini, "models/gemini-4-hydrogen", `"thinkingLevel":"XHIGH"`},
+		{protocolGemini, "gemini-3.6-flash", `"thinkingLevel":"HIGH"`},
+		{protocolGemini, "gemini-3-pro-preview", `"thinkingLevel":"HIGH"`},
+	} {
+		t.Run(string(tc.protocol)+"/"+tc.model, func(t *testing.T) {
+			var body strings.Builder
+			client := &llmClient{http: &http.Client{Transport: retryTransport(func(r *http.Request) (*http.Response, error) {
+				if _, err := io.Copy(&body, r.Body); err != nil {
+					t.Fatal(err)
+				}
+				return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody}, nil
+			})}}
+			p := ProviderConfig{Protocol: tc.protocol, BaseURL: "https://model.test", Model: tc.model}
+			req := chatRequest{Model: tc.model, ReasoningEffort: "xhigh"}
+			client.stream(t.Context(), p, "token", req, func(string, string) {})
+			if !strings.Contains(body.String(), tc.want) {
+				t.Errorf("expected %s in %s", tc.want, body.String())
+			}
+		})
+	}
+}
+
 func TestProviderToolRoundTrip(t *testing.T) {
 	const toolName = "weather__lookup"
 	tests := []struct {

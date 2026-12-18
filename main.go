@@ -23,10 +23,10 @@ func main() {
 		panic(err)
 	}
 	if err := app.AddSystem(onix.StagePostUpdate, ecs.SystemConfig{
-		Name:   "sync_prompt_caret_style",
+		Name:   "sync_text_field_caret_style",
 		After:  []string{"sync_ui"},
 		Before: []string{"sync_ui_after_layout"},
-		System: syncPromptCaretStyle,
+		System: syncTextFieldCaretStyle,
 	}); err != nil {
 		panic(err)
 	}

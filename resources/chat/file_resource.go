@@ -51,46 +51,60 @@ func rootedPath(roots []string, path string) (*os.Root, string, error) {
 	return root, name, err
 }
 
-func openRootFile(roots []string, path string) (*os.File, os.FileInfo, error) {
-	root, name, err := rootedPath(roots, path)
-	if err != nil {
-		return nil, nil, err
+func openRegularFile(root *os.Root, name string, info os.FileInfo) (*os.File, error) {
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("只能读取普通文件")
 	}
-	defer root.Close()
-	stat, err := root.Stat(name)
-	if err != nil {
-		return nil, nil, err
-	}
-	if !stat.Mode().IsRegular() {
-		return nil, nil, fmt.Errorf("只能读取普通文件")
-	}
-	f, err := root.Open(name)
-	return f, stat, err
+	return root.Open(name)
 }
 
 func statRootFile(ctx context.Context, roots []string, path string) (string, error) {
-	f, info, err := openRootFile(roots, path)
+	root, name, err := rootedPath(roots, path)
 	if err != nil {
 		return "", err
+	}
+	defer root.Close()
+	info, err := root.Stat(name)
+	if err != nil {
+		return "", err
+	}
+	result := map[string]any{
+		"file": path, "name": info.Name(), "modifiedAt": info.ModTime().UTC(), "mode": info.Mode().String(),
+	}
+	if info.IsDir() {
+		result["type"] = "directory"
+	} else {
+		lines, err := countRootFileLines(ctx, root, name, info)
+		if err != nil {
+			return "", err
+		}
+		result["type"] = "file"
+		result["size"] = info.Size()
+		result["totalLines"] = lines
+	}
+	data, err := json.Marshal(result)
+	return string(data), err
+}
+
+func countRootFileLines(ctx context.Context, root *os.Root, name string, info os.FileInfo) (int64, error) {
+	f, err := openRegularFile(root, name, info)
+	if err != nil {
+		return 0, err
 	}
 	defer f.Close()
 	// Bound the scan to the initial size even if a log keeps growing.
 	lines, err := countFileLines(ctx, io.LimitReader(f, info.Size()))
 	if err != nil {
-		return "", err
+		return 0, err
 	}
 	current, err := f.Stat()
 	if err != nil {
-		return "", err
+		return 0, err
 	}
 	if !sameWorkspaceEntry(info, current) {
-		return "", appError("workspace.changed")
+		return 0, appError("workspace.changed")
 	}
-	data, err := json.Marshal(map[string]any{
-		"file": path, "name": info.Name(), "size": info.Size(), "totalLines": lines,
-		"modifiedAt": info.ModTime().UTC(), "mode": info.Mode().String(),
-	})
-	return string(data), err
+	return lines, nil
 }
 
 // Count LF separators without buffering individual lines, even for a file
@@ -121,7 +135,16 @@ func countFileLines(ctx context.Context, r io.Reader) (int64, error) {
 }
 
 func readRootFile(ctx context.Context, roots []string, path, lines, keyword string) (string, error) {
-	f, _, err := openRootFile(roots, path)
+	root, name, err := rootedPath(roots, path)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	info, err := root.Stat(name)
+	if err != nil {
+		return "", err
+	}
+	f, err := openRegularFile(root, name, info)
 	if err != nil {
 		return "", err
 	}

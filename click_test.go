@@ -441,7 +441,7 @@ func TestRealTapAtCoordinates(t *testing.T) {
 		if err := ui.Sync(world); err != nil {
 			t.Fatal(err)
 		}
-		if err := (ecs.SystemConfig{Name: "sync_prompt_caret_style", System: syncPromptCaretStyle}).Run(world); err != nil {
+		if err := (ecs.SystemConfig{Name: "sync_text_field_caret_style", System: syncTextFieldCaretStyle}).Run(world); err != nil {
 			t.Fatal(err)
 		}
 		if err := ui.SyncAfterLayout(world); err != nil {
@@ -522,6 +522,23 @@ func TestRealTapAtCoordinates(t *testing.T) {
 		frame()
 	}
 
+	checkCaret := func(id string, want graphics.ColorRGBA) {
+		t.Helper()
+		field, ok := htmlui.ControlByID(world, page, id)
+		if !ok {
+			t.Fatal("missing control", id)
+		}
+		for _, row := range world.Query2[htmlui.ControlVisual, scene.UIBackground2D]().All {
+			visual := row.A.Ref()
+			if visual.Control == field && visual.Kind == htmlui.ControlVisualCaret && !visual.Selection {
+				if color := row.B.Ref().Shape.Fill; color != want {
+					t.Fatalf("%s caret color = %+v, want %+v", id, color, want)
+				}
+				return
+			}
+		}
+		t.Fatal("missing caret visual for", id)
+	}
 	checkTheme := func(theme, icon, label string, caretColor graphics.ColorRGBA) {
 		t.Helper()
 		for _, expected := range []struct{ id, attribute, value string }{
@@ -534,20 +551,7 @@ func TestRealTapAtCoordinates(t *testing.T) {
 				t.Fatalf("%s %s = %q, want %q", expected.id, expected.attribute, value, expected.value)
 			}
 		}
-		prompt, ok := htmlui.ControlByID(world, page, "prompt")
-		if !ok {
-			t.Fatal("missing prompt control")
-		}
-		for _, row := range world.Query2[htmlui.ControlVisual, scene.UIBackground2D]().All {
-			visual := row.A.Ref()
-			if visual.Control == prompt && visual.Kind == htmlui.ControlVisualCaret && !visual.Selection {
-				if color := row.B.Ref().Shape.Fill; color != caretColor {
-					t.Fatalf("%s theme prompt caret color = %+v, want %+v", theme, color, caretColor)
-				}
-				return
-			}
-		}
-		t.Fatal("missing prompt caret visual")
+		checkCaret("prompt", caretColor)
 	}
 	darkCaret := ui.DefaultTheme().Text
 	checkTheme("dark", "sun", "切换到亮色主题", darkCaret)
@@ -561,7 +565,8 @@ func TestRealTapAtCoordinates(t *testing.T) {
 		t.Fatalf("settings (%v, %v) and theme (%v, %v) must share the drawer footer", settingsX, settingsY, themeX, themeY)
 	}
 	tap("theme-toggle")
-	checkTheme("light", "moon", "切换到暗色主题", graphics.ColorFromRGB(0x18, 0x22, 0x34))
+	lightCaret := graphics.ColorFromRGB(0x18, 0x22, 0x34)
+	checkTheme("light", "moon", "切换到暗色主题", lightCaret)
 	if saved, err := os.ReadFile(settingsPath); err != nil || !strings.Contains(string(saved), `"lightTheme": true`) {
 		t.Fatalf("light theme was not saved: %v", err)
 	}
@@ -672,6 +677,7 @@ func TestRealTapAtCoordinates(t *testing.T) {
 	if _, exists := htmlui.NodeByID(world, page, "chat-fixture-1"); !exists {
 		t.Fatal("deleting the swiped chat must preserve other chats")
 	}
+	tap("theme-toggle")
 	tap("open-settings")
 	tap("open-providers")
 	if isHidden(t, world, page, "providers-page") {
@@ -693,6 +699,8 @@ func TestRealTapAtCoordinates(t *testing.T) {
 	if !ok || htmlui.ControlValue(world, name) != "测试供应商" {
 		t.Fatal("edit form did not load the selected provider")
 	}
+	tap("base-url")
+	checkCaret("base-url", lightCaret)
 	checkResponse := func(want string) {
 		t.Helper()
 		openAI, _ := htmlui.NodeByID(world, page, "protocol-openai")
@@ -896,6 +904,7 @@ func TestRealTapAtCoordinates(t *testing.T) {
 		t.Fatal("the empty form status should be hidden")
 	}
 	tap("api-key")
+	checkCaret("api-key", lightCaret)
 	keyField, ok := htmlui.ControlByID(world, page, "api-key")
 	if config := state.TextInputConfig(); !ok || !config.Active || config.Kind != input.TextInputText {
 		t.Fatal("API key did not request a text keyboard")

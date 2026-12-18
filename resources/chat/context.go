@@ -361,7 +361,7 @@ func (c *llmClient) summarizeContext(ctx context.Context, provider ProviderConfi
 		request := chatRequest{Model: provider.Model, Messages: []chatMessage{system, {Role: "user", Content: summaryContent(batch)}}}
 		request.MaxOutputTokens = limits.outputBudget(provider.Protocol, estimateMessages(request.Messages))
 		if provider.Protocol == protocolOpenAIResponses || provider.Protocol == protocolGemini {
-			request.ReasoningEffort = "minimal"
+			request.ReasoningEffort = "low"
 		}
 		answer, err := c.stream(ctx, provider, apiKey, request, func(string, string) {})
 		if err != nil {

@@ -19,7 +19,7 @@ func TestGroupedModelPicker(t *testing.T) {
 		{"id":"one","name":"SH","enabled":true,"protocol":"openai","model":"cn:deepseek-v4.1-flash",
 		 "models":["custom","cn:deepseek-v4.1-flash","cn:hy4flash-free","gpt-4o","cn:deepseek-v4-pro","cn:hunyuan-image-alpha","cn:hy4std"]},
 		{"id":"off","name":"Disabled","enabled":false,"models":["gpt-4o"]},
-		{"id":"two","name":"HK","enabled":true,"protocol":"openai","models":["gpt-4o","proxy/DeepSeek-V4.1-Flash"]}
+		{"id":"two","name":"HK","enabled":true,"protocol":"openai","effort":"minimal","models":["gpt-4o","proxy/DeepSeek-V4.1-Flash"]}
 	]}`
 	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(settings), 0o600); err != nil {
 		t.Fatal(err)
@@ -95,7 +95,15 @@ func TestGroupedModelPicker(t *testing.T) {
 	if !strings.Contains(markup("model-trigger"), `src="provider://openai"`) {
 		t.Fatal("composer did not switch logos with the model", markup("model-trigger"))
 	}
-	h.click("model-close")
+	if strings.Contains(markup("model-efforts"), "model-effort-minimal") ||
+		!strings.Contains(markup("model-effort-low"), `aria-pressed="true"`) ||
+		!strings.Contains(markup("model-effort-xhigh"), "极高") {
+		t.Fatal("unexpected effort options", markup("model-efforts"))
+	}
+	h.click("model-effort-xhigh")
+	if !strings.Contains(markup("effort-label"), "极高") || !h.hidden("model-picker") {
+		t.Fatal("failed to select extra high effort", markup("model-trigger"))
+	}
 	h.click("model-trigger")
 	search("gpt")
 	if !strings.Contains(markup("pick-model-1"), `aria-pressed="true"`) || !strings.Contains(markup("pick-model-0"), `aria-pressed="false"`) {

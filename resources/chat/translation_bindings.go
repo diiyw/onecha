@@ -20,6 +20,8 @@ var staticTranslations = []struct {
 	{"ws-edit", "workspace.edit", ""},
 	{"ws-pdf", "workspace.toPDF", ""},
 	{"ws-menu-pdf", "workspace.pdf", ""},
+	{"ws-jpg", "workspace.toJPG", ""},
+	{"ws-menu-jpg", "workspace.jpg", ""},
 	{"ws-save-as", "workspace.copy", ""},
 	{"ws-copy", "workspace.copy", ""},
 	{"ws-download", "workspace.download", ""},

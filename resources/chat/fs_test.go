@@ -87,9 +87,10 @@ func TestFSInvalidRequestsDoNotChangeFiles(t *testing.T) {
 		}
 	}
 	bad := []string{
-		"fs://stat", "fs://stat?file=.", "fs://stat?file=missing", "fs://stat?file=a&lines=1,2",
+		"fs://stat", "fs://stat?file=missing", "fs://stat?file=a&lines=1,2",
 		"fs://stat?file=a&file=b", "fs://stat?file=" + url.QueryEscape(filepath.Join(filepath.Dir(dir), "outside")),
 		"fs://read?file=", "fs://read/a", "fs://read?file=a&file=b", "fs://read?file=a%00",
+		"fs://read?file=.", "fs://grep?file=.&keyword=one",
 		"fs://delete?file=.", "fs://delete?file=a#b", "fs://delete?file=a&oops", "fs://delete?file=missing",
 		"fs://move?src=a", "fs://move?src=a&dst=", "fs://move?src=a&dst=b", "fs://move?src=a&dst=../b",
 		"fs://move?src=a&dst=" + url.QueryEscape(filepath.Join(other, "c")),
@@ -103,7 +104,7 @@ func TestFSInvalidRequestsDoNotChangeFiles(t *testing.T) {
 		if err := os.Symlink(other, filepath.Join(dir, "link")); err != nil {
 			t.Fatal(err)
 		}
-		bad = append(bad, "fs://create?file=link/c&diff=", "fs://move?src=a&dst=link/c", "fs://delete?file=link")
+		bad = append(bad, "fs://stat?file=link", "fs://create?file=link/c&diff=", "fs://move?src=a&dst=link/c", "fs://delete?file=link")
 	}
 	for _, diff := range []string{
 		"", `[{"oldText":"one","newText":"x"}]`,
@@ -283,16 +284,49 @@ func TestFSStat(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got struct {
-			File, Name, Mode string
-			Size, TotalLines int64
-			ModifiedAt       time.Time
+			File, Name, Type, Mode string
+			Size, TotalLines       int64
+			ModifiedAt             time.Time
 		}
 		if err := json.Unmarshal([]byte(output), &got); err != nil {
 			t.Fatal(err)
 		}
-		if got.File != name || got.Name != name || got.Size != info.Size() || got.TotalLines != tc.lines ||
+		if got.File != name || got.Name != name || got.Type != "file" || got.Size != info.Size() || got.TotalLines != tc.lines ||
 			!got.ModifiedAt.Equal(info.ModTime()) || got.Mode != info.Mode().String() {
 			t.Errorf("stat for %d bytes, %d lines: %s", info.Size(), tc.lines, output)
+		}
+	}
+}
+
+func TestFSStatDirectory(t *testing.T) {
+	dir := t.TempDir()
+	r := (&Mod{settings: Settings{FileRoots: []string{dir}}}).toolRuntime()
+	defer r.close()
+	const subdir = "文档 +"
+	if err := os.Mkdir(filepath.Join(dir, subdir), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{".", subdir, filepath.Join(dir, subdir)} {
+		info, err := os.Stat(filepath.Join(dir, filepath.Base(path)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		output, err := useURI(t, r, "fs://stat?file="+url.QueryEscape(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			File, Name, Type, Mode string
+			ModifiedAt             time.Time
+			Size, TotalLines       json.RawMessage
+		}
+		if err := json.Unmarshal([]byte(output), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.File != path || got.Name != filepath.Base(path) || got.Type != "directory" ||
+			!got.ModifiedAt.Equal(info.ModTime()) || got.Mode != info.Mode().String() ||
+			got.Size != nil || got.TotalLines != nil {
+			t.Errorf("stat for directory %q: %s", path, output)
 		}
 	}
 }

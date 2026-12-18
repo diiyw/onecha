@@ -171,7 +171,7 @@ func (m *Mod) appendWorkspaceEntries() {
 			glyph = "folder"
 		} else {
 			switch strings.ToLower(filepath.Ext(entry.Name())) {
-			case ".jpg", ".jpeg", ".png", ".gif", ".webp":
+			case ".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg":
 				glyph = "model-image"
 			case ".md", ".markdown", ".mdown":
 				glyph = "model-text"
@@ -190,6 +190,11 @@ func (m *Mod) appendWorkspaceEntries() {
 
 func (w *workspaceView) selectedMarkdown() bool {
 	return !w.selected.IsDir() && markdownFile(w.selected.Name()) && (w.preview == nil || w.preview.pixels == nil)
+}
+
+func (w *workspaceView) selectedSVG() bool {
+	return !w.selected.IsDir() && svgFile(w.selected.Name()) &&
+		(w.preview == nil || w.preview.text != "" && w.preview.renderErr == nil)
 }
 
 func (m *Mod) renderWorkspace() {
@@ -216,12 +221,14 @@ func (m *Mod) renderWorkspace() {
 	if preview {
 		img := w.preview.pixels != nil
 		md := w.selectedMarkdown()
-		m.node("ws-image").SetHidden(!img)
-		m.node("ws-text").SetHidden(img || md && !w.raw)
+		svg := w.selectedSVG()
+		m.node("ws-image").SetHidden(!img || w.raw)
+		m.node("ws-text").SetHidden((img || md) && !w.raw)
 		m.node("ws-markdown").SetHidden(!md || w.raw)
-		m.node("ws-toggle").SetHidden(!md)
+		m.node("ws-toggle").SetHidden(!md && !svg)
 		m.node("ws-pdf").SetHidden(!md)
-		m.node("ws-edit").SetHidden(img)
+		m.node("ws-jpg").SetHidden(!svg)
+		m.node("ws-edit").SetHidden(img && !svg)
 		label := m.tr("workspace.source")
 		if w.raw {
 			label = m.tr("workspace.preview")
@@ -237,6 +244,7 @@ func (m *Mod) openWorkspaceMenu(trigger string) {
 	dir := w.selected.IsDir()
 	m.node("ws-copy").SetHidden(dir)
 	m.node("ws-menu-pdf").SetHidden(!w.selectedMarkdown())
+	m.node("ws-menu-jpg").SetHidden(!w.selectedSVG())
 	m.node("ws-download").SetHidden(dir || runtime.GOOS != "android")
 	m.node("ws-export").SetHidden(dir)
 	menu := m.node("ws-menu")
@@ -367,14 +375,17 @@ func (m *Mod) previewWorkspaceFile(path string) {
 			m.node("ws-image").SetAttribute("src", thumbPrefix+"workspace")
 			m.node("ws-image").SetAttribute("alt", p.info.Name())
 			m.refreshImageProvider()
-		} else {
+		}
+		if p.pixels == nil || p.text != "" {
 			m.node("ws-text").SetText(p.text)
 			if markdownFile(p.info.Name()) {
 				node := m.node("ws-markdown")
 				m.renderMarkdown(node, p.text)
 				delete(m.messageText, node)
 			}
-			if p.text == "" {
+			if p.renderErr != nil {
+				m.workspaceError(p.renderErr)
+			} else if p.text == "" {
 				m.workspaceStatus(m.tr("workspace.blank"))
 			}
 		}
@@ -392,8 +403,8 @@ func (m *Mod) workspaceClick(id string) {
 		switch id {
 		case "ws-export", "ws-download":
 			m.exportWorkspace(id == "ws-download")
-		case "ws-menu-pdf":
-			m.workspaceForm("pdf")
+		case "ws-menu-pdf", "ws-menu-jpg":
+			m.workspaceForm(strings.TrimPrefix(id, "ws-menu-"))
 		case "ws-rename", "ws-copy", "ws-delete":
 			m.workspaceForm(strings.TrimPrefix(id, "ws-"))
 		}
@@ -415,7 +426,7 @@ func (m *Mod) workspaceClick(id string) {
 	case "ws-toggle":
 		w.raw = !w.raw
 		m.renderWorkspace()
-	case "ws-create", "ws-folder", "ws-edit", "ws-pdf", "ws-save-as":
+	case "ws-create", "ws-folder", "ws-edit", "ws-pdf", "ws-jpg", "ws-save-as":
 		action := strings.TrimPrefix(id, "ws-")
 		if action == "save-as" {
 			action = "copy"
@@ -472,14 +483,14 @@ func (m *Mod) workspaceForm(action string) {
 		confirm.SetText(m.tr("delete"))
 	case "rename":
 		name = w.selected.Name()
-	case "copy", "pdf":
+	case "copy", "pdf", "jpg":
 		original := w.selected.Name()
 		ext := filepath.Ext(original)
 		base := strings.TrimSuffix(original, ext)
 		name = base + " " + m.tr("workspace.duplicate") + ext
-		if action == "pdf" {
-			name = base + ".pdf"
-			hint = m.tr("workspace.pdfHint")
+		if action != "copy" {
+			name = base + "." + action
+			hint = m.tr("workspace." + action + "Hint")
 		}
 	}
 	m.node("ws-hint").SetText(hint)
@@ -503,8 +514,11 @@ func (m *Mod) confirmWorkspace() {
 	if action != "edit" && action != "delete" {
 		name := m.controlValue("ws-name")
 		name = strings.TrimSpace(name)
-		if action == "pdf" && name != "" && !strings.EqualFold(filepath.Ext(name), ".pdf") {
-			name += ".pdf"
+		if (action == "pdf" || action == "jpg") && name != "" {
+			ext := strings.ToLower(filepath.Ext(name))
+			if ext != "."+action && !(action == "jpg" && ext == ".jpeg") {
+				name += "." + action
+			}
 		}
 		var err error
 		dest, err = workspaceTarget(w.dir, name)
@@ -528,16 +542,19 @@ func (m *Mod) confirmWorkspace() {
 			return changeWorkspaceEntry(root, source, dest, entry)
 		case "copy":
 			return copyWorkspaceFile(root, root, source, dest)
-		case "pdf":
+		case "pdf", "jpg":
 			if preview == nil {
 				var err error
-				preview, err = readWorkspacePreview(root, source)
+				preview, err = readWorkspaceFile(root, source)
 				if err != nil {
 					return err
 				}
 				if !sameWorkspaceEntry(preview.info, entry) {
 					return appError("workspace.changed")
 				}
+			}
+			if action == "jpg" {
+				return createWorkspaceFile(root, dest, func(out io.Writer) error { return workspaceSVGToJPG(out, preview.text) })
 			}
 			if preview.pixels != nil {
 				return appError("workspace.noPreview")

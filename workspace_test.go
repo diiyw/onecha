@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"image/jpeg"
 	"os"
 	"path/filepath"
 	"strings"
@@ -202,6 +203,62 @@ func TestWorkspaceDrawer(t *testing.T) {
 	if !strings.Contains(markup("ws-list"), "doc.md") {
 		t.Fatal(markup("ws-status"))
 	}
+	const svg = `<svg viewBox="0 0 200 60"><text x="10" y="40">工作空间</text></svg>`
+	click("ws-create")
+	input("ws-name", "chart.SVG")
+	input("ws-editor", svg)
+	click("ws-confirm")
+	wait("ws-browser")
+	click("ws-entry-0")
+	wait("ws-preview")
+	checkBounds("ws-image", "ws-edit", "ws-toggle", "ws-jpg", "ws-save-as")
+	if h.hidden("ws-image") || !h.hidden("ws-text") || !h.hidden("ws-pdf") || !strings.Contains(markup("ws-jpg"), "转 JPG") {
+		t.Fatal(markup("ws-preview"), markup("ws-file-tools"))
+	}
+	click("ws-toggle")
+	if !h.hidden("ws-image") || h.hidden("ws-text") || !strings.Contains(markup("ws-text"), "工作空间") {
+		t.Fatal(markup("ws-preview"))
+	}
+	click("ws-edit")
+	if field, ok := htmlui.ControlByID(h.world, h.page, "ws-editor"); !ok || htmlui.ControlValue(h.world, field) != svg {
+		t.Fatal("SVG editor must retain the original XML")
+	}
+	click("ws-cancel")
+	click("ws-toggle")
+	click("ws-jpg")
+	if field, ok := htmlui.ControlByID(h.world, h.page, "ws-name"); !ok || htmlui.ControlValue(h.world, field) != "chart.jpg" {
+		t.Fatal("expected JPG name from selected SVG")
+	}
+	click("ws-confirm")
+	wait("ws-browser")
+	click("ws-more-0")
+	if !h.hidden("ws-menu-pdf") || !strings.Contains(markup("ws-menu-jpg"), "另存为 JPG") {
+		t.Fatal(markup("ws-menu"))
+	}
+	click("ws-menu-jpg")
+	click("ws-confirm")
+	wait("ws-form")
+	if !strings.Contains(markup("ws-status"), "已有同名") {
+		t.Fatal("expected duplicate name warning", markup("ws-status"))
+	}
+	input("ws-name", "second")
+	click("ws-confirm")
+	wait("ws-browser")
+	for _, name := range []string{"chart.jpg", "second.jpg"} {
+		data, err := os.ReadFile(filepath.Join(dir, "folder", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg, err := jpeg.DecodeConfig(bytes.NewReader(data)); err != nil || cfg.Width != 200 || cfg.Height != 60 {
+			t.Fatal(name, cfg, err)
+		}
+	}
+	click("ws-entry-1")
+	wait("ws-preview")
+	if h.hidden("ws-image") || !h.hidden("ws-jpg") || !h.hidden("ws-toggle") || !h.hidden("ws-edit") {
+		t.Fatal("unexpected JPG actions", markup("ws-file-tools"))
+	}
+	click("ws-back")
 	click("ws-back")
 	click("ws-back")
 	if h.hidden("history-page") {

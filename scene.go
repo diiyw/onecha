@@ -68,22 +68,26 @@ func (*Main) OnMessage(c *module.Context, message module.Message) error {
 }
 
 // Onix draws the HTML caret with the native text field skin.
-func syncPromptCaretStyle(context *ecs.SystemContext) error {
+func syncTextFieldCaretStyle(context *ecs.SystemContext) error {
 	world := context.World
 	for page := range world.Query[html.Surface]().All {
-		prompt, ok := html.ControlByID(world, page, "prompt")
+		app, ok := html.NodeByID(world, page, "app")
 		if !ok {
 			continue
 		}
-		app, _ := html.NodeByID(world, page, "app")
 		theme, _ := app.Attribute("data-theme")
-		hasOverride := world.Has[ui.StyleOverride[ui.TextFieldStyle]](prompt)
-		if theme == "light" && !hasOverride {
-			style := ui.DefaultSkin(ui.DefaultTheme()).TextField
-			style.Caret = ui.ColorSurface(graphics.ColorFromRGB(0x18, 0x22, 0x34))
-			context.Commands.Insert(prompt, ui.StyleOverride[ui.TextFieldStyle]{Value: style})
-		} else if theme != "light" && hasOverride {
-			context.Commands.Remove[ui.StyleOverride[ui.TextFieldStyle]](prompt)
+		for field, row := range world.Query2[html.Control, ui.TextField]().All {
+			if row.A.Ref().Owner != page {
+				continue
+			}
+			hasOverride := world.Has[ui.StyleOverride[ui.TextFieldStyle]](field)
+			if theme == "light" && !hasOverride {
+				style := ui.DefaultSkin(ui.DefaultTheme()).TextField
+				style.Caret = ui.ColorSurface(graphics.ColorFromRGB(0x18, 0x22, 0x34))
+				context.Commands.Insert(field, ui.StyleOverride[ui.TextFieldStyle]{Value: style})
+			} else if theme != "light" && hasOverride {
+				context.Commands.Remove[ui.StyleOverride[ui.TextFieldStyle]](field)
+			}
 		}
 	}
 	return nil

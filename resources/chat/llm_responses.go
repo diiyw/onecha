@@ -43,13 +43,12 @@ type responsesToolOutput struct {
 
 func responsesEffort(model, effort string) string {
 	switch model {
-	case "gpt-5", "gpt-5-mini", "gpt-5-nano":
-		return effort
-	case "gpt-5.1", "gpt-5.2", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.5",
-		"gpt-6.2-sol", "gpt-6.2-astra", "o1", "o3", "o3-mini", "o4-mini":
-		if effort == "minimal" {
-			return "low"
+	case "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-5.1", "o1", "o3", "o3-mini", "o4-mini":
+		if effort == "xhigh" {
+			return "high"
 		}
+		return effort
+	case "gpt-5.2", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.5", "gpt-6.2-sol", "gpt-6.2-astra":
 		return effort
 	default:
 		return ""

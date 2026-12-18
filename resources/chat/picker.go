@@ -125,6 +125,7 @@ func (m *Mod) renderImageMode(channel providerChannel) {
 	button.SetHidden(!model.imageOutput || model.imageOnly || channel.Protocol == protocolClaude)
 	button.SetAttribute("aria-pressed", strconv.FormatBool(active))
 	m.node("image-mode-label").SetHidden(!active || !model.imageOnly)
+	m.renderImageModeIcons(active)
 	m.node("approval-anchor").SetHidden(active)
 	m.node("attach-anchor").SetHidden(active && !slices.Contains(model.capabilities, "image"))
 	m.node("attach-file").SetHidden(active)
@@ -135,6 +136,18 @@ func (m *Mod) renderImageMode(channel providerChannel) {
 	m.node("prompt").SetAttribute("placeholder", m.tr(prompt))
 	m.node("send").SetAttribute("aria-label", m.tr(send))
 	m.node("attach").SetAttribute("aria-label", m.tr(attach))
+}
+
+func (m *Mod) renderImageModeIcons(active bool) {
+	icon := iconPrefix + "image-sparkle-active"
+	if m.settings.LightTheme {
+		icon += "-light"
+	}
+	m.node("image-mode-label-icon").SetAttribute("src", icon)
+	if !active {
+		icon = iconPrefix + "image-sparkle"
+	}
+	m.node("image-mode-icon").SetAttribute("src", icon)
 }
 
 func (m *Mod) toggleImageMode() {

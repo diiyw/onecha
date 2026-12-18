@@ -762,6 +762,7 @@ func (m *Mod) renderTheme() {
 	m.node("app").SetAttribute("data-theme", theme)
 	host.SetLightTheme(m.settings.LightTheme)
 	m.node("theme-icon").SetAttribute("src", iconPrefix+icon)
+	m.renderImageModeIcons(m.settings.activeProvider().imageMode())
 	button := m.node("theme-toggle")
 	button.SetAttribute("aria-label", label)
 	button.SetAttribute("title", label)

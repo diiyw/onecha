@@ -18,6 +18,8 @@ const checkIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" f
 // Lucide shield, with a separate stroke color for each approval mode.
 const shieldIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="%s"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>`
 
+const imageSparkleIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%s" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-6"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m6 21 8-8a2 2 0 0 1 3 0l4 4M18 2q0 4 4 4-4 0-4 4 0-4-4-4 4 0 4-4Z"/></svg>`
+
 // iconSources holds the inline SVG glyphs used by the composer and the drawer.
 // Every source carries its own stroke color, because the engine draws a
 // resolved texture as-is and cannot tint it the way CSS `currentColor` would.
@@ -49,6 +51,10 @@ var iconSources = map[string]string{
 	"search":           `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#929bb1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>`,
 	"check":            strings.Replace(checkIcon, "%s", "#9bb7ff", 1),
 	"check-complete":   strings.Replace(checkIcon, "%s", "#398967", 1),
+
+	"image-sparkle":              strings.Replace(imageSparkleIcon, "%s", "#c5cbdb", 1),
+	"image-sparkle-active":       strings.Replace(imageSparkleIcon, "%s", "#a6d8ff", 1),
+	"image-sparkle-active-light": strings.Replace(imageSparkleIcon, "%s", "#205bb1", 1),
 
 	"copy":          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#929bb1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>`,
 	"pencil":        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#929bb1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497zM15 5l4 4"/></svg>`,

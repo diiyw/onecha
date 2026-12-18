@@ -118,6 +118,9 @@ func TestImageModeConversation(t *testing.T) {
 		t.Fatal(list)
 	}
 	h.click("pick-model-0")
+	if label := markup("image-mode-label"); !strings.Contains(label, "icon://image-sparkle-active") || !strings.Contains(label, `aria-label="生成图片"`) {
+		t.Fatal(label)
+	}
 	if !h.hidden("model-picker") || h.hidden("image-mode-label") || !h.hidden("approval-anchor") || !h.hidden("effort-label") || !strings.Contains(markup("prompt"), "描述") {
 		t.Fatal("unexpected generation composer", markup("composer"))
 	}
@@ -189,10 +192,13 @@ func TestImageModeConversation(t *testing.T) {
 	}
 	h.click("model-trigger")
 	h.click("pick-model-2")
-	if h.hidden("image-mode") || !strings.Contains(markup("image-mode"), `aria-pressed="true"`) {
+	if button := markup("image-mode"); h.hidden("image-mode") || !strings.Contains(button, `aria-pressed="true"`) || !strings.Contains(button, "icon://image-sparkle-active") {
 		t.Fatal(markup("composer"))
 	}
 	h.click("image-mode")
+	if button := markup("image-mode"); !strings.Contains(button, `src="icon://image-sparkle"`) || !strings.Contains(button, `aria-pressed="false"`) {
+		t.Fatal(button)
+	}
 	if h.hidden("approval-anchor") || !strings.Contains(markup("prompt"), "输入消息") {
 		t.Fatal("could not switch back to chat", markup("composer"))
 	}

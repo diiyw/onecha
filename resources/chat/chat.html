@@ -200,7 +200,7 @@ button { cursor: pointer; padding: 0; }
   overflow-y: visible;
 }
 #effort-label { flex: none; color: #929bb1; }
-.image-mode { width: auto; padding: 0 10px; font-size: 13px; }
+.image-mode .icon { width: 18px; height: 18px; }
 #image-mode[aria-pressed="true"], #image-mode-label, .capability-generation { background-color: #1e3b56; color: #a6d8ff; }
 button:disabled { opacity: .45; }
 
@@ -705,8 +705,8 @@ button:disabled { opacity: .45; }
             <button id="attach-file" class="menu-item" type="button"><img class="icon" src="icon://file" alt=""><span id="attach-file-label"></span></button>
           </div>
         </div>
-        <button id="image-mode" class="tool image-mode" type="button" aria-pressed="false" hidden></button>
-        <span id="image-mode-label" class="tool image-mode" hidden></span>
+        <button id="image-mode" class="tool image-mode" type="button" aria-pressed="false" hidden><img id="image-mode-icon" class="icon" src="icon://image-sparkle" alt=""></button>
+        <span id="image-mode-label" class="tool image-mode" role="img" hidden><img id="image-mode-label-icon" class="icon" src="icon://image-sparkle-active" alt=""></span>
         <div id="approval-anchor" class="composer-menu-anchor">
           <button id="approval-trigger" class="tool" type="button" aria-expanded="false" aria-controls="approval-menu"><img id="approval-icon" class="icon" src="icon://shield" alt=""></button>
           <div id="approval-menu" class="composer-menu" role="group" hidden>

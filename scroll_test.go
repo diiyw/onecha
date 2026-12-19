@@ -7,6 +7,7 @@ import (
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/scene"
@@ -305,5 +306,102 @@ func TestGrabBarIsOutsideScroller(t *testing.T) {
 	t.Logf("scroller  %v", area)
 	if bar.Y+bar.Height > area.Y+0.5 {
 		t.Fatalf("grab bar overlaps the scroller (bar bottom %v > scroller top %v): touch drags on the bar would scroll instead of closing", bar.Y+bar.Height, area.Y)
+	}
+}
+
+func TestPromptDragScroll(t *testing.T) {
+	h := newDragHarness(t)
+	h.click("settings-scrim")
+	w := h.world
+	ui.RegisterRuntimeFeature[ui.FullRuntime](w)
+	state, frame := h.touchFrames()
+	frame()
+	id, _ := htmlui.ControlByID(w, h.page, "prompt")
+	setPrompt := func(value string) htmlui.Rect {
+		t.Helper()
+		htmlui.SetControlValue(w, id, value)
+		if err := h.runtime.HandleHTMLEvent(htmlui.Event{Entity: h.page, ID: "prompt", Kind: htmlui.EventInput, Value: value}); err != nil {
+			t.Fatal(err)
+		}
+		frame()
+		frame()
+		prompt, _ := htmlui.NodeByID(w, h.page, "prompt")
+		box, _ := prompt.Bounds()
+		return box
+	}
+	box := setPrompt(strings.Repeat("一二三四五六七八九十\n", 12))
+	x, y := float64(box.X+40), float64(box.Y+box.Height/2)
+	scroll := func() float32 { return w.GetRef[ui.Textarea](id).ScrollY }
+	check := func(want float32) {
+		t.Helper()
+		field := w.GetRef[ui.TextField](id)
+		if field.Caret != field.Anchor || scroll() != want {
+			t.Fatalf("scroll = %v, want %v, selection = %d:%d", scroll(), want, field.Anchor, field.Caret)
+		}
+	}
+	state.TouchStart(x, y)
+	frame()
+	start := scroll()
+	state.TouchMove(x+10, y-3)
+	frame()
+	check(start)
+	state.TouchMove(x+20, y-36)
+	frame()
+	check(start + 36)
+	state.TouchMove(x+20, y-14)
+	frame()
+	check(start + 14)
+	state.TouchEnd(x+20, y-14)
+	frame()
+	check(start + 14)
+	state.TouchStart(x, y)
+	frame()
+	state.TouchMove(x, y+50)
+	frame()
+	check(0)
+	state.TouchEnd(x, y+50)
+	frame()
+	check(0)
+	caret := w.GetRef[ui.TextField](id).Caret
+	state.TouchStart(x+50, y-20)
+	frame()
+	state.TouchEnd(x+50, y-20)
+	frame()
+	check(0)
+	if field := w.GetRef[ui.TextField](id); !field.Focused || field.Caret == caret {
+		t.Fatal("tap after a drag did not position the caret")
+	}
+
+	// Press and motion can reach the UI together in one frame.
+	state.PressMouse(input.MouseLeft, x, y)
+	state.MoveMouse(x+10, y-30)
+	frame()
+	check(30)
+	state.ReleaseMouse(input.MouseLeft, x+10, y-40)
+	frame()
+	check(40)
+
+	// The scrollbar thumb moves in the opposite direction from the text.
+	barX, barY := float64(box.X+box.Width-2), float64(box.Y+25)
+	state.TouchStart(barX, barY)
+	frame()
+	state.TouchMove(barX, barY+20)
+	frame()
+	if scroll() <= 40 {
+		t.Fatalf("dragging scrollbar down did not increase offset: %v", scroll())
+	}
+	state.TouchEnd(barX, barY+20)
+	frame()
+
+	box = setPrompt("一二三四五六七八九十")
+	y = float64(box.Y + box.Height/2)
+	state.PressMouse(input.MouseLeft, x, y)
+	frame()
+	state.MoveMouse(x+50, y)
+	frame()
+	state.ReleaseMouse(input.MouseLeft, x+50, y)
+	frame()
+	if field := w.GetRef[ui.TextField](id); field.Anchor == field.Caret || scroll() != 0 {
+		t.Fatal("drag selection should still work when the draft fits")
 	}
 }

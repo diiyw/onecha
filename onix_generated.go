@@ -18,9 +18,10 @@ func OnixRegistry() (module.Registry, error) {
 		Install: func(c *module.Context, m *mod0.Mod) error {
 			return m.Install(c)
 		},
-		Update:    func(c *module.Context, m *mod0.Mod, tick module.Tick) error { return m.Update(c, tick) },
-		OnMessage: func(c *module.Context, m *mod0.Mod, message module.Message) error { return m.OnMessage(c, message) },
-		Destroy:   func(c *module.Context, m *mod0.Mod) error { return m.Destroy(c) },
+		Update:      func(c *module.Context, m *mod0.Mod, tick module.Tick) error { return m.Update(c, tick) },
+		FrameUpdate: func(c *module.Context, m *mod0.Mod, tick module.Tick) error { return m.FrameUpdate(c, tick) },
+		OnMessage:   func(c *module.Context, m *mod0.Mod, message module.Message) error { return m.OnMessage(c, message) },
+		Destroy:     func(c *module.Context, m *mod0.Mod) error { return m.Destroy(c) },
 	}); err != nil {
 		return r, err
 	}

@@ -270,7 +270,7 @@ func (m *Mod) pick(image bool) {
 }
 
 const defaultSystemPrompt = `你是 OneCha 的助手。需要读取文件、查询当前信息、核实数据或执行操作时，如果有合适的工具，先调用工具，再根据结果推进任务。若用户要求执行操作，请在授权范围内实际执行。
-如果不确定有哪些可用工具或技能，调用 list 查找，然后选用与任务相关的工具。用户可以从「工作空间」查看你生成的文件。默认用相对路径保存到工作空间，告知用户文件名。文件操作通过 use 的 fs:// 资源完成。修改前先用 fs://grep 或 fs://read 定位原文，再用 fs://write 提交差异。新建文件用 fs://create。
+如果不确定有哪些可用工具或技能，调用 list 查找，然后选用与任务相关的工具。用户可以从「工作空间」查看你生成的文件。默认用相对路径保存到工作空间，告知用户文件名。文件操作通过 use 的 fs:// 资源完成。修改前先用 fs://grep 或 fs://read 定位原文，再用 fs://patch 一次提交涉及的所有文件。
 根据工具结果继续处理，直到完成任务或遇到无法解决的阻碍。如果调用失败，先看错误信息，能修正参数或改用其他合适工具时继续尝试。最终答复应如实说明已完成和已验证的事项。
 能够直接回答、且无需工具查验的问题，直接回答。`
 
@@ -300,10 +300,7 @@ func (m *Mod) enabledTools() map[string]tool {
 fs://stat?file=路径 返回 JSON，包含类型 type（file 或 directory）、修改时间 modifiedAt 和权限 mode。普通文件另含字节数 size 和总行数 totalLines。用 file=. 查询工作空间根目录，不列出目录内容。
 fs://read?file=路径 读取全文，可加 &lines=100,200（从 1 开始，含首尾）。
 fs://grep?file=路径&keyword=关键词 按字面搜索，区分大小写，返回行号和原文。
-fs://create?file=路径&diff=补丁 新建文件，从空内容开始，例 fs://create?file=a.txt&diff=@@%20-0,0%20%2B1%20@@%0A%2Bhello%0A。diff= 创建空文件。
-fs://write?file=路径&diff=补丁 修改已有文件。两者都用 URL 编码的单文件 UTF-8 unified diff，允许省略文件头。每块以 @@ -旧行号,行数 +新行号,行数 @@ 开头，逐行用空格、-、+ 表示上下文、删除、新增。行号、行数及原文须准确，+ 编码为 %2B，换行为 %0A。
-fs://move?src=原路径&dst=新路径 在同一授权目录内移动或重命名，不覆盖。
-fs://delete?file=路径 删除单个文件。`,
+fs://patch?diff=补丁 一次新建、修改、删除或重命名多个文件。传 URL 编码的 UTF-8 Git diff，每个文件以 diff --git a/旧路径 b/新路径 开头，路径相对工作空间。接 --- a/旧路径 和 +++ b/新路径，新建时旧侧、删除时新侧写 /dev/null。重命名用 rename from 旧路径 和 rename to 新路径。每块以 @@ -旧行号,行数 +新行号,行数 @@ 开头，逐行用空格、-、+ 表示上下文、删除、新增。行号、行数及原文须准确，+ 编码为 %2B，换行为 %0A。`,
 			Schema: json.RawMessage(`{"type":"object","properties":{"uri":{"type":"string"},"method":{"type":"string","enum":["GET","POST"]},"headers":{"type":"object","additionalProperties":{"type":"string"}},"body":{"type":"string"}},"required":["uri"]}`),
 		},
 		"shell": {

@@ -20,6 +20,18 @@ func useURI(t *testing.T, r *toolRuntime, uri string) (string, error) {
 	return callTool(t, r, "use", map[string]string{"uri": uri})
 }
 
+func patchURI(diff string) string {
+	return "fs://patch?diff=" + url.QueryEscape(diff)
+}
+
+func gitHeader(name string) string {
+	return "diff --git a/" + name + " b/" + name + "\n"
+}
+
+func renamePatch(from, to string) string {
+	return "diff --git a/" + from + " b/" + to + "\nsimilarity index 100%\nrename from " + from + "\nrename to " + to + "\n"
+}
+
 func TestFSProtocol(t *testing.T) {
 	dir := t.TempDir()
 	r := (&Mod{settings: Settings{FileRoots: []string{dir}}}).toolRuntime()
@@ -31,9 +43,14 @@ func TestFSProtocol(t *testing.T) {
 	if strings.Contains(list+defaultSystemPrompt, "file://") || strings.Contains(list, "oldText") {
 		t.Fatal("obsolete file instructions")
 	}
-	for _, op := range []string{"stat", "read", "grep", "create", "write", "move", "delete"} {
+	for _, op := range []string{"stat", "read", "grep", "patch"} {
 		if !strings.Contains(list, "fs://"+op+"?") {
 			t.Fatalf("missing %s from list", op)
+		}
+	}
+	for _, op := range []string{"create", "write", "move", "delete"} {
+		if strings.Contains(list+defaultSystemPrompt, "fs://"+op) {
+			t.Fatalf("obsolete command %s", op)
 		}
 	}
 	if err := os.Mkdir(filepath.Join(dir, "docs"), 0700); err != nil {
@@ -44,25 +61,25 @@ func TestFSProtocol(t *testing.T) {
 	file := url.QueryEscape(name)
 	// Git's quoted Chinese filenames, three zero-context hunks, CRLF and
 	// a final line without a newline.
-	const gitHeader = `diff --git "a/\347\254\224\350\256\260 1.md" "b/\347\254\224\350\256\260 1.md"` + "\n"
-	const create = gitHeader + "new file mode 100644\nindex 0000000..b528adf\n--- /dev/null\n" +
+	const quotedHeader = `diff --git "a/\347\254\224\350\256\260 1.md" "b/\347\254\224\350\256\260 1.md"` + "\n"
+	const create = quotedHeader + "new file mode 100644\nindex 0000000..b528adf\n--- /dev/null\n" +
 		`+++ "b/\347\254\224\350\256\260 1.md"` + "\t\n@@ -0,0 +1,4 @@\n+alpha\r\n+beta\r\n+gamma\r\n+last\n\\ No newline at end of file\n"
-	const patch = gitHeader + "index b528adf..8a45463 100644\n" +
+	const patch = quotedHeader + "index b528adf..8a45463 100644\n" +
 		`--- "a/\347\254\224\350\256\260 1.md"` + "\t\n" +
 		`+++ "b/\347\254\224\350\256\260 1.md"` + "\t\n" +
 		"@@ -0,0 +1 @@\n+first\r\n@@ -2 +3 @@ alpha\n-beta\r\n+new\r\n@@ -4 +5 @@ gamma\n-last\n\\ No newline at end of file\n+END\n\\ No newline at end of file\n"
 	dest := "docs/笔记 +&%#.md"
 	for _, tc := range []struct{ uri, want string }{
-		{"fs://create?file=" + file + "&diff=" + url.QueryEscape(create), "已保存 " + name},
+		{patchURI(create), "已保存 " + name},
 		{"fs://read?file=" + file, "alpha\r\nbeta\r\ngamma\r\nlast"},
-		{"fs://write?file=" + file + "&diff=" + url.QueryEscape(patch), "已保存 " + name},
+		{patchURI(patch), "已保存 " + name},
 		{"fs://read?file=" + file, "first\r\nalpha\r\nnew\r\ngamma\r\nEND"},
-		{"fs://move?src=" + file + "&dst=" + url.QueryEscape(dest), "已移动至 " + dest},
+		{patchURI(renamePatch(name, dest)), "已移动至 " + dest},
 		{"fs://read?file=" + url.QueryEscape(dest) + "&lines=2,3", "alpha\r\nnew\r\n"},
 		{"fs://grep?file=" + url.QueryEscape(dest) + "&keyword=a", "2: alpha\n4: gamma"},
-		{"fs://delete?file=" + url.QueryEscape(dest), "已删除 " + dest},
-		{"fs://create?file=a.txt&diff=", "已保存 a.txt"},
-		{"fs://write?file=a.txt&diff=" + url.QueryEscape("@@ -0,0 +1 @@\n+C++ & #100%\n"), "已保存 a.txt"},
+		{patchURI(gitHeader(dest) + "deleted file mode 100644\n--- a/" + dest + "\t\n+++ /dev/null\n@@ -1,5 +0,0 @@\n-first\r\n-alpha\r\n-new\r\n-gamma\r\n-END\n\\ No newline at end of file\n"), "已删除 " + dest},
+		{patchURI(gitHeader("a.txt") + "new file mode 100644\nindex 0000000..e69de29\n"), "已保存 a.txt"},
+		{patchURI(gitHeader("a.txt") + "@@ -0,0 +1 @@\n+C++ & #100%\n"), "已保存 a.txt"},
 		{"fs://grep?file=a.txt&keyword=C%2B%2B", "1: C++ & #100%"},
 	} {
 		if got, err := useURI(t, r, tc.uri); err != nil || got != tc.want {
@@ -91,20 +108,27 @@ func TestFSInvalidRequestsDoNotChangeFiles(t *testing.T) {
 		"fs://stat?file=a&file=b", "fs://stat?file=" + url.QueryEscape(filepath.Join(filepath.Dir(dir), "outside")),
 		"fs://read?file=", "fs://read/a", "fs://read?file=a&file=b", "fs://read?file=a%00",
 		"fs://read?file=.", "fs://grep?file=.&keyword=one",
-		"fs://delete?file=.", "fs://delete?file=a#b", "fs://delete?file=a&oops", "fs://delete?file=missing",
-		"fs://move?src=a", "fs://move?src=a&dst=", "fs://move?src=a&dst=b", "fs://move?src=a&dst=../b",
-		"fs://move?src=a&dst=" + url.QueryEscape(filepath.Join(other, "c")),
-		"fs://create?file=a&diff=", "fs://create?file=c", "fs://create?file=c&diff=%FF",
-		"fs://create?file=c&diff=plain", "fs://create?file=c&diff=@@%20-0,0%20%2B1%20@@%0A%2B%00",
-		"fs://create?file=missing/x&diff=", "fs://create?file=../c&diff=",
-		"fs://write?file=c&diff=" + url.QueryEscape("@@ -0,0 +1 @@\n+new\n"),
-		"fs://write?file=a&diff=bad%escape", "fs://unknown?file=a",
+		"fs://patch", "fs://patch?diff=", "fs://patch?diff=bad%escape", "fs://patch?diff=%FF",
+		"fs://patch?file=a&diff=bad", "fs://patch?diff=a&diff=b", "fs://patch?diff=%00", "fs://unknown?file=a",
+		"fs://create?file=c&diff=", "fs://delete?file=a", "fs://move?src=a&dst=c", "fs://write?file=a&diff=",
+		patchURI("@@ -1 +1 @@\n-one\n+new\n"), patchURI(renamePatch("a", "b")),
+		patchURI(renamePatch("a", "../c")), patchURI(renamePatch("a", filepath.Join(other, "c"))),
+		patchURI(gitHeader("c") + "@@ -0,0 +1 @@\n+new\n"),
+		patchURI(gitHeader("a") + "new file mode 100644\n"),
+		patchURI(gitHeader("a") + "deleted file mode 100644\n"),
+		patchURI(gitHeader("a") + "--- a/a\n+++ /dev/null\n@@ -1 +0,0 @@\n-one\n"),
+		patchURI("diff --git a/a b/b\n@@ -1 +1 @@\n-one\n+new\n"),
+		patchURI(gitHeader("a") + "@@ -1 +1 @@\n-one\n+new\n" + gitHeader("a") + "@@ -1 +1 @@\n-new\n+again\n"),
+	}
+	for _, name := range []string{"missing/c", "../c", "sub/../c", ".onecha-c", "/c", ".", "a\\b"} {
+		bad = append(bad, patchURI(gitHeader(name)+"new file mode 100644\n"))
 	}
 	if runtime.GOOS != "windows" {
 		if err := os.Symlink(other, filepath.Join(dir, "link")); err != nil {
 			t.Fatal(err)
 		}
-		bad = append(bad, "fs://stat?file=link", "fs://create?file=link/c&diff=", "fs://move?src=a&dst=link/c", "fs://delete?file=link")
+		bad = append(bad, "fs://stat?file=link", patchURI(gitHeader("link/c")+"new file mode 100644\n"),
+			patchURI(renamePatch("a", "link/c")), patchURI(renamePatch("link", "c")))
 	}
 	for _, diff := range []string{
 		"", `[{"oldText":"one","newText":"x"}]`,
@@ -118,7 +142,7 @@ func TestFSInvalidRequestsDoNotChangeFiles(t *testing.T) {
 		"@@ -1 +1 @@\n-one\n+new\n\\ No newline at end of file\n",
 		"@@ -1 +1 @@\n-one\n+" + strings.Repeat("a", maxResourceBytes),
 	} {
-		bad = append(bad, "fs://write?file=a&diff="+url.QueryEscape(diff))
+		bad = append(bad, patchURI(gitHeader("a")+diff))
 	}
 	for _, uri := range bad {
 		if _, err := useURI(t, r, uri); err == nil {
@@ -145,9 +169,11 @@ func TestFSApproval(t *testing.T) {
 	if err := os.WriteFile(path, []byte("one\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	const patch = "@@ -1 +1 @@\n-one\n+two\n"
+	patch := gitHeader("a") + "@@ -1 +1 @@\n-one\n+two\n" + gitHeader("b") + "new file mode 100644\n"
+	approvals := 0
 	r.approve = func(_ context.Context, detail string) error {
-		if strings.HasPrefix(detail, "fs://write") && !strings.Contains(detail, patch) {
+		approvals++
+		if detail != "fs://patch\ndiff="+patch {
 			t.Errorf("approval missing decoded diff: %q", detail)
 		}
 		return errToolDenied
@@ -157,11 +183,9 @@ func TestFSApproval(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write := "fs://write?file=a&diff=" + url.QueryEscape(patch)
-	for _, uri := range []string{"fs://create?file=b&diff=", write, "fs://move?src=a&dst=b", "fs://delete?file=a"} {
-		if _, err := useURI(t, r, uri); err != errToolDenied {
-			t.Errorf("%s: %v", uri, err)
-		}
+	write := patchURI(patch)
+	if _, err := useURI(t, r, write); err != errToolDenied || approvals != 1 {
+		t.Fatalf("approval count %d, err %v", approvals, err)
 	}
 	if got, err := os.ReadFile(path); err != nil || string(got) != "one\n" {
 		t.Fatal("denied write", string(got), err)
@@ -183,17 +207,15 @@ func TestFSApproval(t *testing.T) {
 func TestUnifiedFilePatch(t *testing.T) {
 	for _, tc := range []struct {
 		name, original, diff, want string
-		create                     bool
 	}{
-		{"context", "one\ntwo\nthree\n", "@@ -1,3 +1,4 @@\n one\n-two\n+TWO\n+\n three\n", "one\nTWO\n\nthree\n", false},
-		{"delete lines", "one\ntwo\nthree\n", "@@ -2,2 +1,0 @@\n-two\n-three\n", "one\n", false},
-		{"no final newline", "one\ntwo", "@@ -1,2 +1,2 @@\n-one\n+ONE\n two\n\\ No newline at end of file\n", "ONE\ntwo", false},
-		{"empty git file", "", "diff --git a/notes b/notes\nnew file mode 100644\nindex 0000000..e69de29\n", "", true},
-		{"new file", "", "--- /dev/null\n+++ b/notes\n@@ -0,0 +1,2 @@\n+notes\n+draft\n", "notes\ndraft\n", true},
-		{"insertion", "a\nb\n", "@@ -1,0 +2 @@\n+new\n", "a\nnew\nb\n", false},
+		{"context", "one\ntwo\nthree\n", "@@ -1,3 +1,4 @@\n one\n-two\n+TWO\n+\n three\n", "one\nTWO\n\nthree\n"},
+		{"delete lines", "one\ntwo\nthree\n", "@@ -2,2 +1,0 @@\n-two\n-three\n", "one\n"},
+		{"no final newline", "one\ntwo", "@@ -1,2 +1,2 @@\n-one\n+ONE\n two\n\\ No newline at end of file\n", "ONE\ntwo"},
+		{"new file", "", "@@ -0,0 +1,2 @@\n+notes\n+draft\n", "notes\ndraft\n"},
+		{"insertion", "a\nb\n", "@@ -1,0 +2 @@\n+new\n", "a\nnew\nb\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := applyFilePatch("notes", tc.original, tc.diff, tc.create)
+			got, err := applyHunks(tc.original, tc.diff)
 			if err != nil || got != tc.want {
 				t.Fatalf("got %q, %v, want %q", got, err, tc.want)
 			}
@@ -224,7 +246,7 @@ func TestFSConcurrentWrite(t *testing.T) {
 	results := make(chan error, 2)
 	for _, value := range []string{"one", "two"} {
 		go func() {
-			uri := "fs://write?file=a&diff=" + url.QueryEscape("@@ -1 +1 @@\n-original\n+"+value+"\n")
+			uri := patchURI(gitHeader("a") + "@@ -1 +1 @@\n-original\n+" + value + "\n")
 			_, err := r.use(t.Context(), uri, nil)
 			results <- err
 		}()

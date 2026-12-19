@@ -19,6 +19,7 @@ final class OnixMetalView: UIView, UITextViewDelegate {
     private var textEditInteraction: UIInteraction?
     private var textInputConfig = UInt64.max
     private var syncingTextSelection = false
+    private var imageGesture = false
 
     private var metalLayer: CAMetalLayer {
         layer as! CAMetalLayer
@@ -107,19 +108,43 @@ final class OnixMetalView: UIView, UITextViewDelegate {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if imageTouch(event, began: true) { return }
         dispatch(touches, OnixTouchStart)
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if imageTouch(event) { return }
         dispatch(touches, OnixTouchMove)
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if imageTouch(event) { return }
         dispatch(touches, OnixTouchEnd)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if imageGesture {
+            _ = OnixHostImageTouch(0, -1, 0, 0, 0, 0)
+            imageGesture = false
+            return
+        }
         dispatch(touches, OnixTouchEnd)
+    }
+
+    private func imageTouch(_ event: UIEvent?, began: Bool = false) -> Bool {
+        guard imageGesture || began else { return false }
+        let active = (event?.touches(for: self) ?? []).filter {
+            $0.phase != .ended && $0.phase != .cancelled
+        }
+        if !imageGesture && !active.allSatisfy({ $0.phase == .began }) { return false }
+        let points = active.prefix(2).map { $0.location(in: self) }
+        let a = points.first ?? .zero
+        let b = points.last ?? .zero
+        let captured = OnixHostImageTouch(imageGesture ? 0 : 1, Int32(active.count),
+                                          Float(a.x), Float(a.y), Float(b.x), Float(b.y)) != 0
+        let handled = imageGesture || captured
+        imageGesture = handled && !active.isEmpty
+        return handled
     }
 
     private func dispatch(_ touches: Set<UITouch>, _ callback: (Float, Float) -> Void) {

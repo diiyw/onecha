@@ -2,7 +2,6 @@ package chat
 
 import (
 	"encoding/json"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -22,7 +21,8 @@ func TestWorkspaceLinksAfterCreate(t *testing.T) {
 	r := m.toolRuntime()
 	defer r.close()
 	const name = "docs/总结 1.md"
-	uri := "fs://create?file=" + url.QueryEscape(name) + "&diff=" + url.QueryEscape("@@ -0,0 +1 @@\n+# 成果\n")
+	uri := patchURI(gitHeader(name) + "new file mode 100644\n@@ -0,0 +1 @@\n+# 成果\n" +
+		gitHeader("second.md") + "new file mode 100644\n")
 	args, _ := json.Marshal(map[string]string{"uri": uri})
 	output, err := callTool(t, r, "use", json.RawMessage(args))
 	if err != nil {
@@ -51,7 +51,7 @@ func TestWorkspaceLinksAfterCreate(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.FromSlash(name)
-	if strings.Count(s, `data-workspace-path="`+path+`"`) != 4 {
+	if !strings.Contains(s, `data-workspace-path="second.md"`) || strings.Count(s, `data-workspace-path="`+path+`"`) != 4 {
 		t.Fatalf("expected links in the tool result, prose and both Markdown links: %s", s)
 	}
 	v := m.answerView.parts[len(m.answerView.parts)-1]

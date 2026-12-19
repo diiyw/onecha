@@ -27,84 +27,136 @@ func hunkRange(start, count string) (int, int, error) {
 	return at, n, nil
 }
 
-func patchPathMatches(header, prefix, name string) bool {
-	path, _, _ := strings.Cut(header, "\t") // Optional timestamp.
-	path = strings.TrimSuffix(path, "\r")
-	if strings.HasPrefix(path, `"`) {
-		unquoted, err := strconv.Unquote(path) // Git quotes non-ASCII paths.
+// Empty source means creation, empty target means deletion. A rename can
+// include content changes in the same Git section.
+type filePatch struct {
+	source, target, hunks string
+}
+
+func unquoteGitPath(s string) string {
+	if strings.HasPrefix(s, "\"") {
+		path, err := strconv.Unquote(s) // Git octal-escapes non-ASCII bytes.
 		if err != nil {
-			return false
+			return ""
 		}
-		path = unquoted
+		return path
 	}
-	return path == name || path == prefix+name
+	return s
 }
 
-func gitPathsMatch(paths, name string) bool {
-	// Git leaves spaces unquoted. Compare the complete pair in that case.
-	if !strings.HasPrefix(paths, `"`) {
-		return paths == "a/"+name+" b/"+name || paths == name+" "+name
+func localPatchPath(name string) (string, error) {
+	local, err := filepath.Localize(name)
+	if err != nil || strings.ContainsAny(name, "\\\r\n\x00") {
+		return "", fmt.Errorf("无效的补丁相对路径 %q", name)
 	}
-	left, err := strconv.QuotedPrefix(paths)
+	if clean, err := workspaceTarget(".", local); err != nil || clean != local {
+		return "", fmt.Errorf("无效的补丁相对路径 %q", name)
+	}
+	return local, nil
+}
+
+func parseFilePatch(diff string) (filePatch, error) {
+	// Consume only header lines here. CRs in the hunks are file content.
+	take := func(prefix string) (string, bool) {
+		rest, ok := strings.CutPrefix(diff, prefix)
+		if !ok {
+			return "", false
+		}
+		var line string
+		line, diff, _ = strings.Cut(rest, "\n")
+		return strings.TrimSuffix(line, "\r"), true
+	}
+	paths, ok := take("diff --git ")
+	if !ok {
+		return filePatch{}, fmt.Errorf("每个文件须以 diff --git a/旧路径 b/新路径 开头")
+	}
+	_, similarity := take("similarity index ")
+	from, rename := take("rename from ")
+	to, hasTo := take("rename to ")
+	from, to = unquoteGitPath(from), unquoteGitPath(to)
+	if rename != hasTo || similarity && !rename || rename && (from == "" || to == "" || from == to) {
+		return filePatch{}, fmt.Errorf("无效的 Git 重命名文件头")
+	}
+
+	// Git does not quote spaces. Without a rename both sides have equal
+	// length. For a rename the exact old path comes from "rename from".
+	mid := len(paths) / 2
+	if rename {
+		mid = len("a/") + len(from)
+	}
+	if strings.HasPrefix(paths, "\"") {
+		left, err := strconv.QuotedPrefix(paths)
+		if err != nil {
+			return filePatch{}, err
+		}
+		mid = len(left)
+	}
+	if mid >= len(paths) || paths[mid] != ' ' {
+		return filePatch{}, fmt.Errorf("无效的 Git 路径：%s", paths)
+	}
+	oldPath := unquoteGitPath(paths[:mid])
+	newPath := unquoteGitPath(paths[mid+1:])
+	if !rename {
+		from = strings.TrimPrefix(oldPath, "a/")
+		to = from
+	}
+	if oldPath != "a/"+from || newPath != "b/"+to {
+		return filePatch{}, fmt.Errorf("Git 补丁路径不一致：%s", paths)
+	}
+	source, err := localPatchPath(from)
 	if err != nil {
-		return false
+		return filePatch{}, err
 	}
-	right, ok := strings.CutPrefix(paths[len(left):], " ")
-	return ok && patchPathMatches(left, "a/", name) && patchPathMatches(right, "b/", name)
-}
+	target, err := localPatchPath(to)
+	if err != nil {
+		return filePatch{}, err
+	}
 
-// Headers are optional and never used to choose a filesystem path.
-func patchBody(name, diff string, create bool) (string, error) {
-	name = filepath.ToSlash(name)
-	git := strings.HasPrefix(diff, "diff --git ")
-	if git {
-		paths, rest, _ := strings.Cut(strings.TrimPrefix(diff, "diff --git "), "\n")
-		if !gitPathsMatch(strings.TrimSuffix(paths, "\r"), name) {
-			return "", fmt.Errorf("补丁路径与目标文件 %s 不符", name)
+	newMode, create := take("new file mode ")
+	oldMode, remove := take("deleted file mode ")
+	if create && remove || rename && (create || remove) ||
+		create && newMode != "100644" && newMode != "100755" ||
+		remove && oldMode != "100644" && oldMode != "100755" {
+		return filePatch{}, fmt.Errorf("不支持的文件模式：%s", paths)
+	}
+	take("index ")
+	before, headers := take("--- ")
+	if headers {
+		after, ok := take("+++ ")
+		before, _, _ = strings.Cut(before, "\t")
+		after, _, _ = strings.Cut(after, "\t")
+		before, after = unquoteGitPath(before), unquoteGitPath(after)
+		if !rename && !create && !remove {
+			create, remove = before == "/dev/null", after == "/dev/null"
 		}
-		diff = rest
-	}
-	newFile := create && strings.HasPrefix(diff, "new file mode 100")
-	if newFile {
-		_, diff, _ = strings.Cut(diff, "\n")
-	}
-	if strings.HasPrefix(diff, "index ") {
-		_, diff, _ = strings.Cut(diff, "\n")
-		if git && newFile && diff == "" {
-			// Git emits no ---/+++ or hunks for a newly added empty file.
-			return "", nil
-		}
-	}
-	if strings.HasPrefix(diff, "--- ") {
-		before, rest, _ := strings.Cut(diff, "\n")
-		after, body, _ := strings.Cut(rest, "\n")
-		validBefore := patchPathMatches(before[4:], "a/", name)
 		if create {
-			validBefore = strings.TrimSuffix(before[4:], "\r") == "/dev/null"
+			oldPath = "/dev/null"
 		}
-		if !validBefore || !strings.HasPrefix(after, "+++ ") || !patchPathMatches(after[4:], "b/", name) {
-			return "", fmt.Errorf("补丁文件头与操作或目标文件 %s 不符", name)
+		if remove {
+			newPath = "/dev/null"
 		}
-		diff = body
+		if !ok || create && remove || before != oldPath || after != newPath {
+			return filePatch{}, fmt.Errorf("补丁文件头与 Git 路径或操作不符：%s", paths)
+		}
 	}
-	if diff == "" {
-		return "", fmt.Errorf("diff 缺少 @@ 补丁块")
+	// Empty-file additions/deletions and pure renames have no hunks.
+	if diff == "" && (headers || !create && !remove && !rename) {
+		return filePatch{}, fmt.Errorf("%s 缺少 @@ 补丁块", paths)
 	}
-	return diff, nil
+	if create {
+		source = ""
+	}
+	if remove {
+		target = ""
+	}
+	return filePatch{source: source, target: target, hunks: diff}, nil
 }
 
 const noNewlineMarker = `\ No newline at end of file`
 
 // Apply hunks in order without seeking or fuzzy matching. Keep the original
 // line endings and build the result in memory until all hunks have passed.
-func applyFilePatch(name, original, diff string, create bool) (string, error) {
-	if create && diff == "" {
-		return "", nil
-	}
-	diff, err := patchBody(name, diff, create)
-	if err != nil {
-		return "", err
-	}
+func applyHunks(original, diff string) (string, error) {
 	var out strings.Builder
 	oldPos, newPos := 0, 0
 	for diff != "" {
@@ -112,7 +164,7 @@ func applyFilePatch(name, original, diff string, create bool) (string, error) {
 		header, diff, _ = strings.Cut(diff, "\n")
 		m := hunkHeader.FindStringSubmatch(strings.TrimSuffix(header, "\r"))
 		if m == nil {
-			return "", fmt.Errorf("需要单文件 unified diff，补丁块以 @@ -旧行号,行数 +新行号,行数 @@ 开头")
+			return "", fmt.Errorf("需要 unified diff，补丁块以 @@ -旧行号,行数 +新行号,行数 @@ 开头")
 		}
 		oldAt, oldCount, err := hunkRange(m[1], m[2])
 		if err != nil {

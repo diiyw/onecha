@@ -22,6 +22,9 @@ func main() {
 	if err := OnixInstallSystems(app); err != nil {
 		panic(err)
 	}
+	if err := app.AddSystem(onix.StageUpdate, promptDragSystem()); err != nil {
+		panic(err)
+	}
 	if err := app.AddSystem(onix.StagePostUpdate, ecs.SystemConfig{
 		Name:   "sync_text_field_caret_style",
 		After:  []string{"sync_ui"},

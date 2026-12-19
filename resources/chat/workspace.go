@@ -12,8 +12,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	_ "github.com/onix-engine/onix/images/webp"
+	_ "golang.org/x/image/bmp"
 	"golang.org/x/image/draw"
-	_ "golang.org/x/image/webp"
+	_ "golang.org/x/image/tiff"
 )
 
 // Both the drawer and each new tool runtime resolve the same first file root.
@@ -170,10 +172,11 @@ func copyWorkspaceFile(from, to *os.Root, source, dest string) error {
 }
 
 type workspacePreview struct {
-	info      os.FileInfo
-	text      string
-	pixels    *image.RGBA
-	renderErr error
+	info       os.FileInfo
+	text       string
+	pixels     *image.RGBA
+	renderErr  error
+	moreDetail bool
 }
 
 func svgFile(name string) bool {
@@ -193,11 +196,16 @@ func readWorkspacePreview(root *os.Root, path string) (*workspacePreview, error)
 	if err == nil && svgFile(path) && p.pixels == nil {
 		// Keep malformed SVGs editable so the user can repair the source.
 		p.pixels, p.renderErr = renderWorkspaceSVG(p.text, true)
+		p.moreDetail = p.pixels != nil
 	}
 	return p, err
 }
 
 func readWorkspaceFile(root *os.Root, path string) (*workspacePreview, error) {
+	return readWorkspaceFileAtSize(root, path, 2048)
+}
+
+func readWorkspaceFileAtSize(root *os.Root, path string, maxSide int) (*workspacePreview, error) {
 	info, err := root.Lstat(path)
 	if err != nil {
 		return nil, err
@@ -232,8 +240,9 @@ func readWorkspaceFile(root *os.Root, path string) (*workspacePreview, error) {
 		if err != nil {
 			return nil, err
 		}
-		if side := max(w, h); side > 2048 {
-			w, h = max(1, w*2048/side), max(1, h*2048/side)
+		if side := max(w, h); side > maxSide {
+			p.moreDetail = true
+			w, h = max(1, w*maxSide/side), max(1, h*maxSide/side)
 		}
 		p.pixels = image.NewRGBA(image.Rect(0, 0, w, h))
 		draw.ApproxBiLinear.Scale(p.pixels, p.pixels.Bounds(), src, src.Bounds(), draw.Src, nil)

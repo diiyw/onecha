@@ -60,31 +60,33 @@ func (l *workspaceLinks) remember(activity toolActivity) {
 	// A tool can create a file mentioned earlier in this reply.
 	clear(l.checked)
 	key := activity.caption().Key
-	if key == "tool.moveFile" || key == "tool.deleteFile" {
+	if key == "tool.moveFile" || key == "tool.deleteFile" || key == "tool.patchFiles" {
 		for name := range l.saved {
 			if l.lookup(name) == "" {
 				delete(l.saved, name)
 			}
 		}
 	}
-	var prefix string
+	// Older conversations have a separate caption for each operation.
 	switch key {
-	case "tool.createFile", "tool.writeFile", "tool.editFile":
-		prefix = fileSavedPrefix
-	case "tool.moveFile":
-		prefix = fileMovedPrefix
+	case "tool.patchFiles", "tool.createFile", "tool.writeFile", "tool.editFile", "tool.moveFile":
 	default:
 		return
 	}
-	name, ok := strings.CutPrefix(activity.Output, prefix)
-	if !ok || name == "" {
-		return
-	}
-	if path := l.lookup(name); path != "" {
-		if l.saved == nil {
-			l.saved = make(map[string]string)
+	for line := range strings.SplitSeq(activity.Output, "\n") {
+		name, ok := strings.CutPrefix(line, fileSavedPrefix)
+		if !ok {
+			name, ok = strings.CutPrefix(line, fileMovedPrefix)
 		}
-		l.saved[name] = path
+		if !ok {
+			continue
+		}
+		if path := l.lookup(name); path != "" {
+			if l.saved == nil {
+				l.saved = make(map[string]string)
+			}
+			l.saved[name] = path
+		}
 	}
 }
 

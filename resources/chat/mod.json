@@ -188,6 +188,10 @@
       "kind": "image",
       "path": "logos/sakana.png"
     },
+    "provider_sensenova": {
+      "kind": "image",
+      "path": "logos/sensenova.png"
+    },
     "provider_stepfun": {
       "kind": "image",
       "path": "logos/stepfun.png"

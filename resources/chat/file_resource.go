@@ -297,9 +297,9 @@ func rootFileInfo(root *os.Root, name string) (os.FileInfo, error) {
 // Keep the snapshot check and rename together for concurrent writes in this process.
 var rootFileCommit sync.Mutex
 
-func replaceRootFile(root *os.Root, name, text string, original os.FileInfo) error {
+func stageRootFile(root *os.Root, name, text string, original os.FileInfo) (string, error) {
 	if len(text) > maxResourceBytes {
-		return fmt.Errorf("文件写入超过大小限制")
+		return "", fmt.Errorf("文件写入超过大小限制")
 	}
 	mode := os.FileMode(0600)
 	if original != nil {
@@ -308,31 +308,43 @@ func replaceRootFile(root *os.Root, name, text string, original os.FileInfo) err
 	tmp := filepath.Join(filepath.Dir(name), ".onecha-"+rand.Text())
 	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
 	if err != nil {
-		return err
+		return "", err
 	}
-	defer root.Remove(tmp)
 	_, err = f.WriteString(text)
 	if err == nil {
 		err = f.Sync()
 	}
-	closeErr := f.Close()
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
 	if err != nil {
-		return err
+		root.Remove(tmp)
+		return "", err
 	}
-	if closeErr != nil {
-		return closeErr
-	}
-	rootFileCommit.Lock()
-	defer rootFileCommit.Unlock()
+	return tmp, nil
+}
+
+func checkRootFile(root *os.Root, name string, original os.FileInfo) error {
 	current, err := rootFileInfo(root, name)
 	if err != nil {
 		return err
 	}
-	switch {
-	case original == nil && current != nil, original != nil && current == nil:
+	if (original != nil || current != nil) && !sameWorkspaceEntry(original, current) {
 		return fmt.Errorf("文件已更改，请重新读取后再编辑")
-	case original != nil && (!sameWorkspaceEntry(original, current)):
-		return fmt.Errorf("文件已更改，请重新读取后再编辑")
+	}
+	return nil
+}
+
+func replaceRootFile(root *os.Root, name, text string, original os.FileInfo) error {
+	tmp, err := stageRootFile(root, name, text, original)
+	if err != nil {
+		return err
+	}
+	defer root.Remove(tmp)
+	rootFileCommit.Lock()
+	defer rootFileCommit.Unlock()
+	if err := checkRootFile(root, name, original); err != nil {
+		return err
 	}
 	return root.Rename(tmp, name)
 }

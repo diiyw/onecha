@@ -9,6 +9,7 @@ public final class OnechaNative {
 	static native void setWindowInsets(float top, float keyboard);
 	static native void setTimeZone(String identifier, int offsetSeconds);
 	static native boolean isLightTheme();
+	static native boolean imageTouch(boolean start, int count, float x, float y, float x2, float y2);
 
 	public static long hostCommand() { return nativeHostCommand(); }
 	public static String hostCommandText() { return nativeHostCommandText(); }

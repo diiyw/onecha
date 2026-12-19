@@ -435,6 +435,9 @@ func TestRealTapAtCoordinates(t *testing.T) {
 		if err := runtime.Dispatch(); err != nil {
 			t.Fatal(err)
 		}
+		if err := runtime.UpdateFrame(clock.DeltaSeconds()); err != nil {
+			t.Fatal(err)
+		}
 		if err := scene.UIScrollSystem("").Run(world); err != nil {
 			t.Fatal(err)
 		}
@@ -462,34 +465,46 @@ func TestRealTapAtCoordinates(t *testing.T) {
 		clock.Set(delta, clock.Elapsed+delta, clock.Frame+1)
 		frame()
 	}
+	overlayPosition := func(id string, fromLeft bool) float32 {
+		t.Helper()
+		if err := scene.SyncUIGlobalTransformSystem("").Run(world); err != nil {
+			t.Fatal(err)
+		}
+		entity, ok := htmlui.ControlByID(world, page, id)
+		if !ok {
+			t.Fatal("missing control", id)
+		}
+		transform, ok := world.Get[scene.UIGlobalTransform](entity)
+		if !ok {
+			t.Fatal("missing transform for", id)
+		}
+		if fromLeft {
+			return -transform.Matrix[12]
+		}
+		return transform.Matrix[13]
+	}
 	checkEntrance := func(id string, fromLeft bool) {
 		t.Helper()
-		position := func() float32 {
-			t.Helper()
-			if err := scene.SyncUIGlobalTransformSystem("").Run(world); err != nil {
-				t.Fatal(err)
-			}
-			entity, ok := htmlui.ControlByID(world, page, id)
-			if !ok {
-				t.Fatal("missing control", id)
-			}
-			transform, ok := world.Get[scene.UIGlobalTransform](entity)
-			if !ok {
-				t.Fatal("missing transform for", id)
-			}
-			if fromLeft {
-				return -transform.Matrix[12]
-			}
-			return transform.Matrix[13]
-		}
-		start := position()
+		start := overlayPosition(id, fromLeft)
 		advance(40 * time.Millisecond)
-		middle := position()
+		middle := overlayPosition(id, fromLeft)
 		advance(300 * time.Millisecond)
-		end := position()
+		end := overlayPosition(id, fromLeft)
 		if !(start > middle && middle > end) || htmlui.Animating(world) {
 			t.Fatalf("%s entrance positions (start, middle, end) = %v, %v, %v", id, start, middle, end)
 		}
+	}
+	checkExit := func(id string, toLeft bool) {
+		t.Helper()
+		start := overlayPosition(id, toLeft)
+		advance(60 * time.Millisecond)
+		middle := overlayPosition(id, toLeft)
+		advance(80 * time.Millisecond)
+		end := overlayPosition(id, toLeft)
+		if !(start < middle && middle < end) || !htmlui.Animating(world) {
+			t.Fatalf("%s exit positions (start, middle, end) = %v, %v, %v", id, start, middle, end)
+		}
+		advance(60 * time.Millisecond)
 	}
 	center := func(id string) (float64, float64) {
 		t.Helper()
@@ -539,11 +554,12 @@ func TestRealTapAtCoordinates(t *testing.T) {
 		}
 		t.Fatal("missing caret visual for", id)
 	}
-	checkTheme := func(theme, icon, label string, caretColor graphics.ColorRGBA) {
+	checkTheme := func(theme, icon, settingsIcon, label string, caretColor graphics.ColorRGBA) {
 		t.Helper()
 		for _, expected := range []struct{ id, attribute, value string }{
 			{"app", "data-theme", theme},
 			{"theme-icon", "src", "icon://" + icon},
+			{"settings-icon", "src", "icon://" + settingsIcon},
 			{"theme-toggle", "aria-label", label},
 		} {
 			node, _ := htmlui.NodeByID(world, page, expected.id)
@@ -554,7 +570,7 @@ func TestRealTapAtCoordinates(t *testing.T) {
 		checkCaret("prompt", caretColor)
 	}
 	darkCaret := ui.DefaultTheme().Text
-	checkTheme("dark", "sun", "切换到亮色主题", darkCaret)
+	checkTheme("dark", "sun", "settings", "切换到亮色主题", darkCaret)
 	tapAt(34, 26)
 	if isHidden(t, world, page, "panel") {
 		t.Fatal("the top-left history button did not open the drawer")
@@ -566,12 +582,12 @@ func TestRealTapAtCoordinates(t *testing.T) {
 	}
 	tap("theme-toggle")
 	lightCaret := graphics.ColorFromRGB(0x18, 0x22, 0x34)
-	checkTheme("light", "moon", "切换到暗色主题", lightCaret)
+	checkTheme("light", "moon", "settings-light", "切换到暗色主题", lightCaret)
 	if saved, err := os.ReadFile(settingsPath); err != nil || !strings.Contains(string(saved), `"lightTheme": true`) {
 		t.Fatalf("light theme was not saved: %v", err)
 	}
 	tap("theme-toggle")
-	checkTheme("dark", "sun", "切换到亮色主题", darkCaret)
+	checkTheme("dark", "sun", "settings", "切换到亮色主题", darkCaret)
 	tap("chat-fixture-0")
 	if !isHidden(t, world, page, "empty") {
 		t.Fatal("selecting history did not open the saved conversation")
@@ -590,12 +606,15 @@ func TestRealTapAtCoordinates(t *testing.T) {
 	}
 	checkEntrance("attach-image", false)
 	tap("messages")
+	checkExit("attach-image", false)
 	if !isHidden(t, world, page, "attach-sheet") || !isHidden(t, world, page, "attach-scrim") {
 		t.Fatal("a tap in the chat area did not close the attachment menu")
 	}
 	tap("attach")
 	checkEntrance("attach-image", false)
 	tap("open-history")
+	tapAt(34, 26)
+	advance(200 * time.Millisecond)
 	if !isHidden(t, world, page, "attach-sheet") || !isHidden(t, world, page, "panel") {
 		t.Fatal("a tap over the history button must only dismiss the attachment menu")
 	}
@@ -607,6 +626,7 @@ func TestRealTapAtCoordinates(t *testing.T) {
 	}
 	tap("approval-trigger")
 	tap("messages")
+	checkExit("approval-ask", false)
 	if !isHidden(t, world, page, "approval-menu") || !isHidden(t, world, page, "approval-scrim") {
 		t.Fatal("a tap in the chat area did not close the approval menu")
 	}
@@ -620,7 +640,13 @@ func TestRealTapAtCoordinates(t *testing.T) {
 		t.Fatal("dragging the history handle left did not close the drawer")
 	}
 	tap("open-history")
+	advance(50 * time.Millisecond)
+	partial := overlayPosition("drawer-grab", true)
 	tapAt(width-8, height/2)
+	if got := overlayPosition("drawer-grab", true); got != partial {
+		t.Fatalf("interrupting history entrance jumped from %v to %v", partial, got)
+	}
+	checkExit("drawer-grab", true)
 	if !isHidden(t, world, page, "panel") {
 		t.Fatal("tapping to the right of history did not dismiss the drawer")
 	}
@@ -851,11 +877,18 @@ func TestRealTapAtCoordinates(t *testing.T) {
 		t.Fatal("returning from plugins did not open settings")
 	}
 	tapAt(16, 24)
+	checkExit("drawer-grab", false)
 	if !isHidden(t, world, page, "panel") {
 		t.Fatal("a tap above the drawer did not dismiss it")
 	}
 	tap("model-trigger")
 	checkEntrance("model-close", false)
+	tapAt(6, height/2)
+	checkExit("model-close", false)
+	if !isHidden(t, world, page, "model-picker") {
+		t.Fatal("tapping beside the model dialog did not dismiss it")
+	}
+	tap("model-trigger")
 	tap("pick-model-custom")
 	if isHidden(t, world, page, "provider-form") {
 		t.Fatal("a real tap on custom model did not open the bottom drawer")
@@ -949,4 +982,53 @@ func isHidden(t *testing.T, world *ecs.World, page ecs.Entity, id string) bool {
 		t.Fatal(err)
 	}
 	return containsHidden(markup)
+}
+
+func TestNestedOverlayExit(t *testing.T) {
+	dir := workspaceTestDir(t)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "note.txt"), []byte("note"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h := newDragHarness(t)
+	clock := scene.NewTime()
+	h.world.InsertResource(clock)
+	advance := func(delta time.Duration) {
+		t.Helper()
+		clock.Set(delta, clock.Elapsed+delta, clock.Frame+1)
+		if err := h.runtime.UpdateFrame(clock.DeltaSeconds()); err != nil {
+			t.Fatal(err)
+		}
+		h.pump()
+	}
+	dismiss := func(scrim, overlay, parent string) {
+		t.Helper()
+		advance(300 * time.Millisecond)
+		h.click(scrim)
+		advance(0)
+		advance(90 * time.Millisecond)
+		if h.hidden(overlay) || !htmlui.Animating(h.world) {
+			t.Fatalf("%s did not animate out", overlay)
+		}
+		advance(100 * time.Millisecond)
+		if !h.hidden(overlay) || h.hidden(parent) || h.hidden("panel") {
+			t.Fatalf("closing %s should leave %s open", overlay, parent)
+		}
+	}
+	h.click("open-providers")
+	h.click("open-provider-form")
+	dismiss("settings-scrim", "provider-form", "providers-page")
+	h.click("back-settings")
+	h.click("open-plugins")
+	h.click("open-plugin-form")
+	dismiss("settings-scrim", "plugin-form", "plugins-page")
+	h.click("back-plugin-settings")
+	h.click("back-history")
+	h.click("open-workspace")
+	h.click("ws-more-0")
+	dismiss("ws-menu-scrim", "ws-menu", "ws-browser")
+	h.click("ws-create")
+	dismiss("settings-scrim", "ws-form", "ws-browser")
 }

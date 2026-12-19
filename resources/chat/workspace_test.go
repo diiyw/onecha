@@ -23,14 +23,14 @@ func TestWorkspaceToolRoot(t *testing.T) {
 	if len(r.fileRoots) != 1 || r.fileRoots[0] != dir {
 		t.Fatal(r.fileRoots)
 	}
-	if _, err := callTool(t, r, "use", map[string]string{"uri": "fs://create?file=report.md&diff=@@%20-0,0%20%2B1%20@@%0A%2B%23%20中文报告%0A"}); err != nil {
+	if _, err := callTool(t, r, "use", map[string]string{"uri": patchURI(gitHeader("report.md") + "new file mode 100644\n@@ -0,0 +1 @@\n+# 中文报告\n")}); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := listWorkspace(dir, ".")
 	if err != nil || len(entries) != 1 || entries[0].Name() != "report.md" {
 		t.Fatal(entries, err)
 	}
-	if _, err := callTool(t, r, "use", map[string]string{"uri": "fs://create?file=../../private/settings.json&diff="}); err == nil {
+	if _, err := callTool(t, r, "use", map[string]string{"uri": patchURI(gitHeader("../../private/settings.json") + "new file mode 100644\n")}); err == nil {
 		t.Fatal("edited private settings")
 	}
 	if shellAvailable() && runtime.GOOS != "windows" {
@@ -139,7 +139,11 @@ func TestWorkspaceImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if preview.pixels.Bounds().Size() != image.Pt(2048, 512) {
+	if !preview.moreDetail || preview.pixels.Bounds().Size() != image.Pt(2048, 512) {
 		t.Fatal(preview.pixels.Bounds())
+	}
+	detail, err := readWorkspaceFileAtSize(root, "wide.png", 3072)
+	if err != nil || detail.pixels.Bounds().Size() != image.Pt(3072, 768) {
+		t.Fatal("expected higher resolution at the same aspect ratio", err)
 	}
 }

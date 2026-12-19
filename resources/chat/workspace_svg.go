@@ -24,6 +24,13 @@ func workspaceSVGToJPG(w io.Writer, source string) error {
 }
 
 func renderWorkspaceSVG(source string, preview bool) (*image.RGBA, error) {
+	if preview {
+		return rasterizeWorkspaceSVG(source, 768, 2048)
+	}
+	return rasterizeWorkspaceSVG(source, 0, 0)
+}
+
+func rasterizeWorkspaceSVG(source string, minSide, maxSide int) (*image.RGBA, error) {
 	decoder := xml.NewDecoder(strings.NewReader(strings.TrimPrefix(source, "\ufeff")))
 	var out bytes.Buffer
 	encoder := xml.NewEncoder(&out)
@@ -47,7 +54,7 @@ func renderWorkspaceSVG(source string, preview bool) (*image.RGBA, error) {
 				if t.Name.Local != "svg" || size.X != 0 {
 					return nil, appError("workspace.svgInvalid")
 				}
-				size, layout.viewport, err = workspaceSVGSize(t, preview)
+				size, layout.viewport, err = workspaceSVGSize(t, minSide, maxSide)
 				if err != nil {
 					return nil, err
 				}
@@ -97,7 +104,7 @@ func renderWorkspaceSVG(source string, preview bool) (*image.RGBA, error) {
 
 // Read just the viewport before expanding text or allocating a raster. Use the
 // renderer's own unit conversions and defaults for documents with no viewBox.
-func workspaceSVGSize(root xml.StartElement, preview bool) (image.Point, onixsvg.Rect, error) {
+func workspaceSVGSize(root xml.StartElement, minSide, maxSide int) (image.Point, onixsvg.Rect, error) {
 	for i, attr := range root.Attr {
 		if (attr.Name.Local == "width" || attr.Name.Local == "height") && strings.HasSuffix(attr.Value, "%") {
 			root.Attr[i].Value = ""
@@ -122,9 +129,9 @@ func workspaceSVGSize(root xml.StartElement, preview bool) (image.Point, onixsvg
 	if !doc.HasViewBox {
 		viewport = onixsvg.Rect{Width: doc.Width, Height: doc.Height}
 	}
-	if preview {
+	if maxSide > 0 {
 		side := max(w, h)
-		target := min(2048, max(768, side))
+		target := min(maxSide, max(minSide, side))
 		w, h = max(1, w*target/side), max(1, h*target/side)
 	}
 	return image.Pt(w, h), viewport, nil

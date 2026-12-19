@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/diiyw/onecha/resources/chat/host"
-	"github.com/onix-engine/onix/graphics"
 )
 
 type workspaceView struct {
@@ -22,6 +21,7 @@ type workspaceView struct {
 	shown               int
 	selected            os.FileInfo
 	preview             *workspacePreview
+	canvas              imageCanvas
 	raw, busy           bool
 	menuTrigger, form   string
 	modified, nextCheck time.Time
@@ -35,6 +35,7 @@ func (m *Mod) openWorkspace() {
 }
 
 func (m *Mod) clearWorkspacePreview() {
+	m.resetImageCanvas()
 	m.node("ws-image").RemoveAttribute("src")
 	m.images.forget("workspace")
 	m.node("ws-text").SetText("")
@@ -92,6 +93,9 @@ func (m *Mod) browseWorkspace(dir string) {
 // Leave previews, confirmations and unsaved input alone.
 func (m *Mod) refreshWorkspace() {
 	w := m.workspace
+	if w.imageVisible() {
+		m.updateImageCanvas()
+	}
 	if w == nil || w.busy {
 		return
 	}
@@ -171,7 +175,7 @@ func (m *Mod) appendWorkspaceEntries() {
 			glyph = "folder"
 		} else {
 			switch strings.ToLower(filepath.Ext(entry.Name())) {
-			case ".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg":
+			case ".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".apng", ".gif", ".webp", ".svg", ".bmp", ".tif", ".tiff":
 				glyph = "model-image"
 			case ".md", ".markdown", ".mdown":
 				glyph = "model-text"
@@ -218,6 +222,15 @@ func (m *Mod) renderWorkspace() {
 	m.node("ws-tools").SetHidden(!list)
 	m.node("ws-file-tools").SetHidden(!preview)
 	m.node("ws-form-tools").SetHidden(!form)
+	showImage := preview && w.preview.pixels != nil && !w.raw
+	m.node("ws-canvas").SetHidden(!showImage)
+	m.node("ws-zoom").SetHidden(!showImage)
+	if showImage {
+		m.node("ws-scroll").SetAttribute("class", "settings-form-scroll image-view")
+	} else {
+		m.node("ws-scroll").SetAttribute("class", "settings-form-scroll")
+	}
+	m.resetImageCanvas()
 	if preview {
 		img := w.preview.pixels != nil
 		md := w.selectedMarkdown()
@@ -239,6 +252,7 @@ func (m *Mod) renderWorkspace() {
 
 func (m *Mod) openWorkspaceMenu(trigger string) {
 	w := m.workspace
+	m.stopImageGesture()
 	w.menuTrigger = trigger
 	m.node(trigger).SetAttribute("aria-expanded", "true")
 	dir := w.selected.IsDir()
@@ -370,11 +384,9 @@ func (m *Mod) previewWorkspaceFile(path string) {
 		w.selected, w.preview, w.raw = p.info, p, false
 		m.node("ws-info").SetText(workspaceDetails(p.info, host.SystemTimeZone()))
 		if p.pixels != nil {
-			texture := graphics.TextureFromOwnedImage(p.pixels, graphics.TextureOptions{SRGB: true, Usage: graphics.ResourceUsageDefault})
-			m.images.previews["workspace"] = &thumbnail{texture: texture}
+			m.setWorkspacePixels(p.pixels)
 			m.node("ws-image").SetAttribute("src", thumbPrefix+"workspace")
 			m.node("ws-image").SetAttribute("alt", p.info.Name())
-			m.refreshImageProvider()
 		}
 		if p.pixels == nil || p.text != "" {
 			m.node("ws-text").SetText(p.text)
@@ -411,6 +423,8 @@ func (m *Mod) workspaceClick(id string) {
 		return
 	}
 	switch id {
+	case "ws-zoom-in", "ws-zoom-out", "ws-zoom-fit":
+		m.zoomWorkspaceImage(id)
 	case "ws-back", "ws-cancel":
 		m.workspaceBack()
 	case "ws-refresh":

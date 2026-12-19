@@ -9,6 +9,7 @@ int OnixHostTextEditValue(uint16_t *buffer, int capacity);
 void OnixHostSetWindowInsets(float top, float keyboard);
 void OnixHostSetTimeZone(const char *identifier, int offsetSeconds);
 int OnixHostLightTheme(void);
+int OnixHostImageTouch(int start, int count, float x, float y, float x2, float y2);
 int OnixHostCommandText(char *buffer, int capacity);
 void OnixHostComplete(uint64_t sequence, int status, const char *text, const char *data, int length);
 
@@ -44,6 +45,14 @@ __JNI_PACKAGE_PREFIX__OnechaNative_setWindowInsets(JNIEnv *env, jclass clazz, jf
 	(void)env;
 	(void)clazz;
 	OnixHostSetWindowInsets(top, keyboard);
+}
+
+JNIEXPORT jboolean JNICALL
+__JNI_PACKAGE_PREFIX__OnechaNative_imageTouch(JNIEnv *env, jclass clazz, jboolean start, jint count,
+                                            jfloat x, jfloat y, jfloat x2, jfloat y2) {
+	(void)env;
+	(void)clazz;
+	return OnixHostImageTouch(start, count, x, y, x2, y2) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL

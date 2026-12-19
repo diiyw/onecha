@@ -250,6 +250,7 @@ func (h *dragHarness) touchFrames() (*input.State, func()) {
 		check(scene.SyncUIGlobalTransformSystem("").Run(w))
 		check(scene.DispatchInputEvents2DSystem("").Run(w))
 		check(ui.UpdateSystem("").Run(w))
+		check(promptDragSystem().Run(w))
 		for _, event := range touches.ReadInto(w, nil) {
 			check(h.runtime.HandleInput(event))
 		}

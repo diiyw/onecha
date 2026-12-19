@@ -56,6 +56,7 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
     private int topInset;
     private int keyboardOverlap;
     private boolean insetsChanged;
+    private boolean imageGesture;
     private long textInputConfig = Long.MIN_VALUE;
     private EditorConnection currentInputConnection;
     private final OnixMouseInput mouseInput = new OnixMouseInput();
@@ -215,6 +216,10 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
     }
 
     public void onPause() {
+        if (imageGesture) {
+            OnechaNative.imageTouch(false, -1, 0, 0, 0, 0);
+            imageGesture = false;
+        }
         finishTextEditMenu();
         mouseInput.release();
         resumed = false;
@@ -252,8 +257,26 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
         if (mouseInput.handle(event)) {
             return true;
         }
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+        final int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
             finishTextEditMenu();
+            imageGesture = OnechaNative.imageTouch(true, 1, event.getX(), event.getY(), 0, 0);
+            if (imageGesture) return true;
+        } else if (imageGesture) {
+            // ACTION_POINTER_UP still includes the lifted finger.
+            int count = event.getPointerCount();
+            int first = 0, second = 1;
+            if (action == MotionEvent.ACTION_POINTER_UP) {
+                count--;
+                if (event.getActionIndex() == 0) first = 1;
+                if (event.getActionIndex() <= 1) second = 2;
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                count = action == MotionEvent.ACTION_UP ? 0 : -1;
+                imageGesture = false;
+            }
+            OnechaNative.imageTouch(false, count, event.getX(first), event.getY(first),
+                    count > 1 ? event.getX(second) : 0, count > 1 ? event.getY(second) : 0);
+            return true;
         }
         textGestures.onTouchEvent(event);
         final float x = event.getX();

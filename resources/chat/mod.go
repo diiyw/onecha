@@ -104,6 +104,7 @@ type Mod struct {
 
 	picker           composerPicker
 	drawerPage       drawerPage
+	closing          *overlayExit
 	historyLoaded    bool
 	historyDay       time.Time
 	historyZone      host.TimeZone
@@ -169,6 +170,7 @@ func (m *Mod) Install(c *module.Context) error {
 }
 
 func (m *Mod) Destroy(*module.Context) error {
+	m.stopImageGesture()
 	m.clearSelection()
 	close(m.closed)
 	m.images.clearThumbnails()
@@ -323,6 +325,10 @@ func (m *Mod) OnMessage(_ *module.Context, msg module.Message) error {
 }
 
 func (m *Mod) handle(event module.Input) {
+	// Keep the scrim in place and ignore repeat taps until the exit finishes.
+	if m.closing != nil && event.HTMLKind != htmlui.EventInput && event.HTMLKind != htmlui.EventChange {
+		return
+	}
 	switch event.HTMLKind {
 	case htmlui.EventClick:
 		m.onClick(event.HTMLID)
@@ -358,6 +364,9 @@ func (m *Mod) handle(event module.Input) {
 	if m.handleSelection(event) {
 		return
 	}
+	if m.drawerPage == drawerWorkspace && m.workspace.imageVisible() && m.handleImageInput(event.Event) {
+		return
+	}
 	if m.drawerPage == drawerHistory && m.handleHistoryInput(event) {
 		return
 	}
@@ -372,7 +381,7 @@ func (m *Mod) handle(event module.Input) {
 			if m.drawerPage == drawerWorkspace {
 				m.workspaceBack()
 			} else {
-				m.dismissDrawer()
+				m.dismissDrawer(false)
 			}
 		}
 		return
@@ -456,7 +465,7 @@ func (m *Mod) onDrawerDrag(event module.Input) bool {
 			m.appendDragSample(offset)
 			flick := offset >= drawerFlickMin && m.dragVelocity() >= drawerFlickSpeed
 			if flick || offset >= m.drawerTravel()*drawerCloseRatio {
-				m.dismissDrawer()
+				m.dismissDrawer(false)
 				return true
 			}
 		}
@@ -554,6 +563,10 @@ func (m *Mod) onClick(id string) {
 		return
 	}
 	if m.drawerPage == drawerWorkspace && strings.HasPrefix(id, "ws-") {
+		if id == "ws-menu-scrim" && m.workspace.menuTrigger != "" {
+			m.dismissDrawer(true)
+			return
+		}
 		m.workspaceClick(id)
 		return
 	}
@@ -644,7 +657,7 @@ func (m *Mod) onClick(id string) {
 	case "new-chat":
 		m.openChat(m.blank)
 	case "settings-scrim":
-		m.dismissDrawer()
+		m.dismissDrawer(true)
 	case "attach":
 		if m.settings.activeProvider().imageMode() {
 			m.pickReferenceImage()
@@ -654,7 +667,7 @@ func (m *Mod) onClick(id string) {
 	case "image-mode":
 		m.toggleImageMode()
 	case "attach-scrim":
-		m.setAttachMenu(false)
+		m.exitOverlay("attach-sheet", id, func() { m.setAttachMenu(false) })
 	case "attach-image":
 		m.setAttachMenu(false)
 		m.pick(true)
@@ -668,14 +681,14 @@ func (m *Mod) onClick(id string) {
 			m.setPicker(pickerToolApproval)
 		}
 	case "approval-scrim":
-		m.setPicker(pickerClosed)
+		m.exitOverlay("approval-menu", id, func() { m.setPicker(pickerClosed) })
 	case "approval-ask", "approval-allow-all":
 		m.setToolApprovalMode(id == "approval-allow-all")
 		m.setPicker(pickerClosed)
 	case "model-trigger":
 		m.setPicker(pickerModels)
 	case "model-close", "model-scrim":
-		m.setPicker(pickerClosed)
+		m.exitOverlay("model-dialog", "model-scrim", func() { m.setPicker(pickerClosed) })
 	case "pick-model-custom":
 		if m.picker == pickerModels && !m.loadingDir {
 			m.openProviderForm(providerChannel{})
@@ -755,13 +768,14 @@ func (m *Mod) onClick(id string) {
 }
 
 func (m *Mod) renderTheme() {
-	theme, icon, label := "dark", "sun", m.tr("theme.light")
+	theme, icon, settingsIconName, label := "dark", "sun", "settings", m.tr("theme.light")
 	if m.settings.LightTheme {
-		theme, icon, label = "light", "moon", m.tr("theme.dark")
+		theme, icon, settingsIconName, label = "light", "moon", "settings-light", m.tr("theme.dark")
 	}
 	m.node("app").SetAttribute("data-theme", theme)
 	host.SetLightTheme(m.settings.LightTheme)
 	m.node("theme-icon").SetAttribute("src", iconPrefix+icon)
+	m.node("settings-icon").SetAttribute("src", iconPrefix+settingsIconName)
 	m.renderImageModeIcons(m.settings.activeProvider().imageMode())
 	button := m.node("theme-toggle")
 	button.SetAttribute("aria-label", label)
@@ -801,29 +815,42 @@ func (m *Mod) setPanel(open bool) {
 	}
 }
 
-func (m *Mod) dismissDrawer() {
+func (m *Mod) dismissDrawer(animate bool) {
+	panel, scrim := "drawer", "settings-scrim"
+	finish := func() { m.setDrawerPage(drawerClosed) }
+	// Forms that return to another page in the same drawer only fade the page.
 	switch m.drawerPage {
 	case drawerWorkspace:
 		m.setDrawerOffset(0)
-		if m.workspace.form != "" || m.workspace.menuTrigger != "" || m.workspace.busy {
-			m.workspaceBack()
-		} else {
-			m.setDrawerPage(drawerClosed)
+		switch {
+		case m.workspace.busy:
+			return
+		case m.workspace.menuTrigger != "":
+			panel, scrim, finish = "ws-menu", "", m.closeWorkspaceMenu
+		case m.workspace.form != "":
+			panel, scrim, finish = "workspace-page", "", m.workspaceBack
 		}
 	case drawerProviderForm:
 		if m.providerDraft.saving {
 			m.setDrawerOffset(0)
-		} else {
-			m.closeProviderForm()
+			return
 		}
+		if m.providerDraft.returnPage == drawerProviders {
+			panel, scrim = "provider-form", ""
+		}
+		finish = m.closeProviderForm
 	case drawerPluginForm:
-		m.closePluginForm()
-	default:
-		m.setDrawerPage(drawerClosed)
+		panel, scrim, finish = "plugin-form", "", m.closePluginForm
+	}
+	if animate {
+		m.exitOverlay(panel, scrim, finish)
+	} else {
+		finish()
 	}
 }
 
 func (m *Mod) setDrawerPage(page drawerPage) {
+	m.cancelOverlayExit()
 	if m.drawerPage == drawerWorkspace && page != drawerWorkspace {
 		m.closeWorkspaceMenu()
 		m.clearWorkspacePreview()

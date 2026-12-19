@@ -1,13 +1,10 @@
-import filecmp
 import hashlib
 import json
 import os
 from pathlib import Path
 import plistlib
 import re
-import subprocess
 import sys
-import tempfile
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
@@ -92,15 +89,7 @@ def asset_metadata(path):
     return {"name": path.name, "sha256": sha256, "size": path.stat().st_size}
 
 
-def generate_patch(tools, previous, current, patch, rebuilt):
-    subprocess.run([tools / "hdiffz", "-s-32", "-c-zlib-9", "-d", previous, current, patch], check=True)
-    subprocess.run([tools / "hpatchz", previous, patch, rebuilt], check=True)
-    if not filecmp.cmp(current, rebuilt, shallow=False):
-        raise ValueError(f"{patch.name} did not reconstruct the release asset")
-
-
-def package(output, tools):
-    repo = os.environ["GITHUB_REPOSITORY"]
+def package(output):
     tag = os.environ["ONECHA_TAG"]
     version = version_parts(tag)
     apk = output / APK
@@ -114,7 +103,6 @@ def package(output, tools):
     metadata = {
         "version": tag[1:],
         "android": asset_metadata(apk),
-        "android_patches": {},
         "ios": asset_metadata(ipa),
         "ios_ota": ios_ota,
         "ios_update_url": ios_url,
@@ -122,30 +110,9 @@ def package(output, tools):
     publishing = os.environ.get("GITHUB_EVENT_NAME") == "push"
     if publishing and os.environ.get("IOS_OTA_ENABLED") == "true" and not ios_ota:
         raise ValueError("Configure iOS signing credentials to publish an OTA release.")
-    previous = latest_release(repo)
-    base_tag = previous.get("tag_name", "")
-    if TAG.fullmatch(base_tag):
-        if version_parts(base_tag) < version:
-            with tempfile.TemporaryDirectory() as temporary:
-                base_dir = Path(temporary)
-                names = {asset["name"] for asset in previous.get("assets", [])}
-                for platform, current in (("android", apk), ("ios", ipa)):
-                    if current.name not in names:
-                        continue
-                    base = base_dir / current.name
-                    subprocess.run([
-                        "gh", "release", "download", base_tag, "--repo", repo,
-                        "--pattern", current.name, "--dir", base_dir,
-                    ], check=True)
-                    diff = output / f"onecha-{platform}-{base_tag}-to-{tag}.hdiff"
-                    generate_patch(tools, base, current, diff, base_dir / f"{platform}-rebuilt")
-                    patch = asset_metadata(diff)
-                    patch["base_sha256"] = asset_metadata(base)["sha256"]
-                    if platform == "android":
-                        metadata["android_patches"][base_tag[1:]] = patch
-                    else:
-                        metadata["ios_patches"] = {base_tag[1:]: patch}
-        elif publishing:
+    if publishing:
+        base_tag = latest_release(os.environ["GITHUB_REPOSITORY"]).get("tag_name", "")
+        if TAG.fullmatch(base_tag) and version_parts(base_tag) >= version:
             raise ValueError(f"{tag} must be newer than the current release {base_tag}")
     (output / "update.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
 
@@ -157,9 +124,9 @@ if __name__ == "__main__":
                 stamp(os.environ["ONECHA_TAG"], os.environ["GITHUB_REPOSITORY"])
             case ["ota", profile, info, output]:
                 write_ota(Path(profile), Path(info), Path(output))
-            case ["package", output, tools]:
-                package(Path(output).resolve(), Path(tools).resolve())
+            case ["package", output]:
+                package(Path(output))
             case _:
-                sys.exit("usage: release.py {stamp|ota PROFILE INFO OUTPUT|package OUTPUT TOOLS}")
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+                sys.exit("usage: release.py {stamp|ota PROFILE INFO OUTPUT|package OUTPUT}")
+    except (OSError, ValueError) as error:
         sys.exit(str(error))

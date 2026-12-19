@@ -1,8 +1,8 @@
 # 移动端构建和更新
 
-在 GitHub Actions 手动运行 [Build and release mobile apps](../.github/workflows/mobile-release.yml)，填入版本号，例如 `v0.1.0`。运行结果的 `onecha-v0.1.0` artifact 包含 APK、IPA、`update.json`，以及存在对应上一版完整包时的 `.hdiff`。手动构建使用所选分支或标签的代码。
+在 GitHub Actions 手动运行 [Build and release mobile apps](../.github/workflows/mobile-release.yml)，填入版本号，例如 `v0.1.0`。运行结果的 `onecha-v0.1.0` artifact 包含完整 APK、完整 IPA 和 `update.json`，启用 iOS 无线分发时还包含 `onecha-ios.plist`。手动构建使用所选分支或标签的代码。
 
-发布正式版时，在含有工作流的提交上创建并推送 `vMAJOR.MINOR.PATCH` 标签。版本号应高于当前 Release，主版本最多 4 位，次版本和补丁版本各最多 2 位。工作流在所有产物就绪后发布到 GitHub Releases。首个版本提供完整包，后续版本为上一份 Release 中同类的完整包生成差异包，并校验还原结果。
+发布正式版时，在含有工作流的提交上创建并推送 `vMAJOR.MINOR.PATCH` 标签。版本号应高于当前 Release，主版本最多 4 位，次版本和补丁版本各最多 2 位。工作流在所有产物就绪后发布到 GitHub Releases。每个版本只提供完整安装包。
 
 ## 模型目录
 
@@ -40,8 +40,8 @@ Release 构建使用 R8 移除未使用的代码和资源。当前原生桥接�
 
 ## 应用内更新
 
-在 Onecha 进入 **设置 → 关于 → 检查更新**。应用向 [OhMyUpdater](https://omu.diiyw.com/api/update?repo=diiyw%2Fonecha) 发送仓库名 `repo`，正式版还会发送当前版本号 `current`。发现新版本后，应用使用接口返回的 `assets[].downloadUrl` 下载 `update.json` 和更新文件。清单提供补丁所需的原版 APK 哈希和 iOS 分发配置。
+在 Onecha 进入 **设置 → 关于 → 检查更新**。应用向 [OhMyUpdater](https://omu.diiyw.com/api/update?repo=diiyw%2Fonecha) 发送仓库名 `repo`，正式版还会发送当前版本号 `current`。发现新版本后，应用使用接口返回的 `assets[].downloadUrl` 下载 `update.json` 和更新文件。清单包含完整 APK 和 IPA 的文件名、大小、SHA-256 校验值及 iOS 分发配置。
 
-Android 优先使用与设备现有 APK 匹配、且比完整包更小的补丁。补丁校验或还原失败时，应用自动下载完整 APK，然后由 Android 系统确认安装。更早的版本可以直接通过完整包更新。
+Android 直接下载完整 APK，校验文件大小、SHA-256、包名和版本后，由 Android 系统确认安装。
 
-iOS 通过配置的 App Store、TestFlight 或无线分发入口更新。无线分发使用接口返回的 `onecha-ios.plist` 地址，清单中的完整 IPA 也通过 OhMyUpdater 下载。iOS 的 `.hdiff` 可在外部用 `hpatchz 旧版.ipa 补丁.hdiff 新版.ipa` 还原完整包。未配置 iOS 分发入口时，「关于」页提供 GitHub Release 链接。
+iOS 通过配置的 App Store、TestFlight 或无线分发入口更新。无线分发使用接口返回的 `onecha-ios.plist` 地址，清单中的完整 IPA 也通过 OhMyUpdater 下载。未配置 iOS 分发入口时，「关于」页提供 GitHub Release 链接。

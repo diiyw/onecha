@@ -136,14 +136,12 @@ jobs:
           pattern: '{apk,ipa}'
           path: dist/release
           merge-multiple: true
-      - name: Generate and verify patches
+      - name: Generate update manifest
         env:
           GH_TOKEN: ${{ github.token }}
           IOS_OTA_ENABLED: ${{ vars.IOS_OTA_ENABLED }}
           IOS_UPDATE_URL: ${{ vars.IOS_UPDATE_URL }}
-        run: |
-          bash .github/mobile/build-hdiff.sh "$RUNNER_TEMP/hdiffpatch"
-          python3 .github/mobile/release.py package dist/release "$RUNNER_TEMP/hdiffpatch"
+        run: python3 .github/mobile/release.py package dist/release
       - uses: actions/upload-artifact@v6
         with:
           name: onecha-${{ env.ONECHA_TAG }}

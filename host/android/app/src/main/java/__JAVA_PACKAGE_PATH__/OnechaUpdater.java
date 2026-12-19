@@ -6,7 +6,6 @@ import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
-import android.util.Log;
 
 import androidx.core.content.FileProvider;
 
@@ -70,9 +69,7 @@ final class OnechaUpdater {
             throw new IOException("Could not create the update cache");
         }
         JSONObject apk = command.getJSONObject("apk");
-        JSONObject patch = command.optJSONObject("patch");
         String version = command.getString("version");
-        File installed = new File(activity.getApplicationInfo().sourceDir);
         File target = new File(dir, "onecha-" + version + ".apk");
         File[] previousFiles = dir.listFiles();
         if (previousFiles != null) {
@@ -84,9 +81,7 @@ final class OnechaUpdater {
 
         File staged = File.createTempFile("update-", ".apk", dir);
         try {
-            if (patch == null || !tryPatch(installed, patch, command.getString("base_sha256"), apk, staged)) {
-                download(apk, staged);
-            }
+            download(apk, staged);
             PackageInfo candidate = activity.getPackageManager().getPackageArchiveInfo(staged.getPath(), 0);
             PackageInfo current = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0);
             if (candidate == null || !current.packageName.equals(candidate.packageName)
@@ -104,23 +99,6 @@ final class OnechaUpdater {
 
     private static long versionCode(PackageInfo info) {
         return Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
-    }
-
-    private static boolean tryPatch(File installed, JSONObject patch, String baseHash, JSONObject apk, File target) {
-        try {
-            if (!sha256(installed).equalsIgnoreCase(baseHash)) return false;
-            File diff = File.createTempFile("diff-", ".tmp", target.getParentFile());
-            try {
-                download(patch, diff);
-                return applyPatch(installed.getPath(), diff.getPath(), target.getPath(), apk.getLong("size"))
-                        && matches(target, apk);
-            } finally {
-                diff.delete();
-            }
-        } catch (Exception error) {
-            Log.w("OnechaUpdater", "Could not apply the differential update. Downloading the full APK.", error);
-            return false;
-        }
     }
 
     private static boolean matches(File file, JSONObject asset) throws Exception {
@@ -180,6 +158,4 @@ final class OnechaUpdater {
         }
         return hex.toString();
     }
-
-    private static native boolean applyPatch(String installed, String patch, String target, long size);
 }

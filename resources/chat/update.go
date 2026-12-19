@@ -56,17 +56,11 @@ func validUpdateHash(hash string) bool {
 	return err == nil
 }
 
-type updatePatch struct {
-	updateAsset
-	BaseSHA256 string `json:"base_sha256"`
-}
-
 type releaseManifest struct {
-	Version        string                 `json:"version"`
-	Android        updateAsset            `json:"android"`
-	AndroidPatches map[string]updatePatch `json:"android_patches"`
-	IOSOTA         bool                   `json:"ios_ota"`
-	IOSUpdateURL   string                 `json:"ios_update_url"`
+	Version      string      `json:"version"`
+	Android      updateAsset `json:"android"`
+	IOSOTA       bool        `json:"ios_ota"`
+	IOSUpdateURL string      `json:"ios_update_url"`
 }
 
 type releaseAsset struct {
@@ -158,7 +152,7 @@ func fetchAppRelease(ctx context.Context, client *http.Client, endpoint, current
 		return nil, errors.New("invalid release metadata")
 	}
 
-	// Only update.json carries patch base hashes and iOS distribution settings.
+	// Use update.json to cross-check the APK and read iOS distribution settings.
 	manifest := release.asset("update.json")
 	if !release.newerThan(current) || manifest.Name == "" {
 		return &release, nil
@@ -177,7 +171,7 @@ func fetchAppRelease(ctx context.Context, client *http.Client, endpoint, current
 	return &release, nil
 }
 
-func (r appRelease) androidCommand(currentVersion string) (string, error) {
+func (r appRelease) androidCommand() (string, error) {
 	apk := r.asset("onecha.apk")
 	if !apk.downloadable() || (r.manifest.Version != "" && apk.updateAsset != r.manifest.Android) {
 		return "", errors.New("invalid APK metadata")
@@ -187,21 +181,11 @@ func (r appRelease) androidCommand(currentVersion string) (string, error) {
 		updateAsset
 	}
 	command := struct {
-		Version    string    `json:"version"`
-		APK        download  `json:"apk"`
-		Patch      *download `json:"patch,omitempty"`
-		BaseSHA256 string    `json:"base_sha256,omitempty"`
+		Version string   `json:"version"`
+		APK     download `json:"apk"`
 	}{
 		Version: r.Version,
 		APK:     download{apk.DownloadURL, apk.updateAsset},
-	}
-	name := "onecha-android-v" + currentVersion + "-to-v" + r.Version + ".hdiff"
-	patch := r.asset(name)
-	expected := r.manifest.AndroidPatches[currentVersion]
-	if patch.downloadable() && patch.Size < apk.Size &&
-		patch.updateAsset == expected.updateAsset && validUpdateHash(expected.BaseSHA256) {
-		command.Patch = &download{patch.DownloadURL, patch.updateAsset}
-		command.BaseSHA256 = expected.BaseSHA256
 	}
 	data, err := json.Marshal(command)
 	return string(data), err
@@ -268,7 +252,7 @@ func (m *Mod) installUpdate() {
 	m.renderAbout()
 	switch runtime.GOOS {
 	case "android":
-		command, err := release.androidCommand(appVersion)
+		command, err := release.androidCommand()
 		if err != nil {
 			m.finishUpdate(err)
 			return

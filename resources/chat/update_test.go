@@ -18,17 +18,12 @@ func TestFetchAppReleaseDownloads(t *testing.T) {
 	defer server.Close()
 
 	hash := strings.Repeat("a", 64)
-	baseHash := strings.Repeat("b", 64)
 	manifest := fmt.Sprintf(`{
 		"version":"1.2.10",
 		"android":{"name":"onecha.apk","size":200,"sha256":%q},
-		"android_patches":{"1.2.3":{
-			"name":"onecha-android-v1.2.3-to-v1.2.10.hdiff","size":100,"sha256":%q,"base_sha256":%q
-		}},
 		"ios_ota":true
-	}`, hash, hash, baseHash)
+	}`, hash)
 	apkURL := server.URL + "/download/full?token=abc"
-	patchURL := server.URL + "/download/diff"
 	plistURL := server.URL + "/download/ota?key=xyz&v=1"
 	mux.HandleFunc("/api/update", func(w http.ResponseWriter, r *http.Request) {
 		if q := r.URL.Query(); q.Get("repo") != releaseRepo || q.Get("current") != current || q.Has("asset") {
@@ -38,11 +33,10 @@ func TestFetchAppReleaseDownloads(t *testing.T) {
 			"repo":%q, "tag":"v1.2.10", "latestVersion":"1.2.10", "updateAvailable":true, "downloadUrl":null,
 			"assets":[
 				{"name":"onecha.apk","size":200,"sha256":%q,"downloadUrl":%q},
-				{"name":"onecha-android-v1.2.3-to-v1.2.10.hdiff","size":100,"sha256":%q,"downloadUrl":%q},
 				{"name":"onecha-ios.plist","size":150,"sha256":%q,"downloadUrl":%q},
 				{"name":"update.json","size":%d,"sha256":"%x","downloadUrl":%q}
 			]
-		}`, releaseRepo, hash, apkURL, hash, patchURL, hash, plistURL,
+		}`, releaseRepo, hash, apkURL, hash, plistURL,
 			len(manifest), sha256.Sum256([]byte(manifest)), server.URL+"/download/manifest")
 	})
 	mux.HandleFunc("/download/manifest", func(w http.ResponseWriter, r *http.Request) {
@@ -61,42 +55,38 @@ func TestFetchAppReleaseDownloads(t *testing.T) {
 		t.Fatalf("store URL = %s", got)
 	}
 
-	checkAndroid := func(version, wantPatch, wantBase string) {
+	checkAndroid := func() {
 		t.Helper()
-		data, err := release.androidCommand(version)
+		data, err := release.androidCommand()
 		if err != nil {
 			t.Fatal(err)
 		}
 		var command struct {
-			APK, Patch struct{ URL, SHA256 string }
-			BaseSHA256 string `json:"base_sha256"`
+			Version string
+			APK     struct {
+				URL string
+				updateAsset
+			}
 		}
-		if err := json.Unmarshal([]byte(data), &command); err != nil {
+		decoder := json.NewDecoder(strings.NewReader(data))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&command); err != nil {
 			t.Fatal(err)
 		}
-		if command.APK.URL != apkURL || command.APK.SHA256 != hash ||
-			command.Patch.URL != wantPatch || command.BaseSHA256 != wantBase {
+		if command.Version != release.Version || command.APK.URL != apkURL ||
+			command.APK.updateAsset != release.Assets[0].updateAsset {
 			t.Fatalf("unexpected download command: %s", data)
 		}
 	}
-	checkAndroid(current, patchURL, baseHash)
-	checkAndroid("1.2.2", "", "")
-	release.Assets[1].SHA256 = strings.Repeat("c", 64)
-	checkAndroid(current, "", "")
-	release.Assets[1].SHA256 = hash
-	patch := release.manifest.AndroidPatches[current]
-	patch.Size = release.Assets[0].Size
-	release.manifest.AndroidPatches[current] = patch
-	release.Assets[1].Size = patch.Size
-	checkAndroid(current, "", "")
+	checkAndroid()
 	release.manifest.Android.Size++
-	if _, err := release.androidCommand(current); err == nil {
+	if _, err := release.androidCommand(); err == nil {
 		t.Fatal("accepted an APK that does not match update.json")
 	}
 	release.manifest = releaseManifest{}
-	checkAndroid(current, "", "")
+	checkAndroid()
 	release.Assets[0].DownloadURL = "http://example.org/onecha.apk"
-	if _, err := release.androidCommand(current); err == nil {
+	if _, err := release.androidCommand(); err == nil {
 		t.Fatal("accepted an insecure APK URL")
 	}
 }

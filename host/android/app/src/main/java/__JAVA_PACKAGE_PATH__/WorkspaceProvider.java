@@ -47,7 +47,7 @@ public final class WorkspaceProvider extends DocumentsProvider {
 
 	private static boolean validName(String name) {
 		return name != null && !name.isEmpty() && !name.equals(".") && !name.equals("..")
-			&& !name.startsWith(".onecha-") && !name.contains("/") && !name.contains("\\")
+			&& !name.startsWith(".oneach-") && !name.startsWith(".onecha-") && !name.contains("/") && !name.contains("\\")
 			&& name.indexOf(0) < 0;
 	}
 

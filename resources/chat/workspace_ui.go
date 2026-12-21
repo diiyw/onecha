@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/diiyw/onecha/resources/chat/host"
+	"github.com/diiyw/oneach/resources/chat/host"
 )
 
 type workspaceView struct {
@@ -76,9 +76,9 @@ func (m *Mod) browseWorkspace(dir string) {
 	m.node("ws-reveal").SetHidden(err != nil || mobileHost() && len(m.settings.FileRoots) > 0)
 	path := filepath.Join(root, dir)
 	if mobileHost() && len(m.settings.FileRoots) == 0 {
-		path = filepath.Join("Onecha", dir)
+		path = filepath.Join("Oneach", dir)
 		if runtime.GOOS == "ios" {
-			path = filepath.Join("Onecha", "Workspace", dir)
+			path = filepath.Join("Oneach", "Workspace", dir)
 		}
 	}
 	m.node("ws-path").SetText(path)

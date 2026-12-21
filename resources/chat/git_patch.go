@@ -268,7 +268,7 @@ func commitGitChanges(ctx context.Context, root *os.Root, changes []gitChange) (
 			continue
 		}
 		if c.source != "" {
-			backup := filepath.Join(filepath.Dir(c.source), ".onecha-"+rand.Text())
+			backup := filepath.Join(filepath.Dir(c.source), ".oneach-"+rand.Text())
 			if err := rename(c.source, backup); err != nil {
 				return err
 			}

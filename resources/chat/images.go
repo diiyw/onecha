@@ -102,7 +102,7 @@ func (images *attachmentImages) ResolveHTMLImage(source string, width, height fl
 		if err != nil {
 			return nil, false
 		}
-		texture := graphics.TextureFromOwnedNRGBA(raster, graphics.TextureOptions{
+		texture := graphics.TextureFromOwnedImage(raster, graphics.TextureOptions{
 			SRGB: true, Mipmap: true, Usage: graphics.ResourceUsageDefault,
 		})
 		images.emoji[stem] = texture

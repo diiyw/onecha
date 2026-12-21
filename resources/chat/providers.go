@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/diiyw/onecha/resources/chat/host"
+	"github.com/diiyw/oneach/resources/chat/host"
 )
 
 type providerDraft struct {

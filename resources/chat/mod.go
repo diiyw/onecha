@@ -16,7 +16,7 @@ import (
 	"github.com/onix-engine/onix/scene"
 	htmlui "github.com/onix-engine/onix/ui/html"
 
-	"github.com/diiyw/onecha/resources/chat/host"
+	"github.com/diiyw/oneach/resources/chat/host"
 )
 
 // workerResult carries one background outcome back to the Onix thread.
@@ -262,7 +262,7 @@ func (m *Mod) pollHost() {
 	if m.loadingDir {
 		m.loadingDir = false
 		if result.Err == nil && filepath.IsAbs(result.Text) {
-			m.store.path = filepath.Join(result.Text, "onecha", "settings.json")
+			m.store.path = settingsPath(result.Text)
 			if _, err := os.Stat(m.store.path); err == nil {
 				m.settings = m.store.load()
 			}

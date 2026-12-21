@@ -44,6 +44,12 @@ func TestToolLabels(t *testing.T) {
 		{tool{Builtin: "shell", Name: "shell"}, `{"command":"pwd"}`, "Shell"},
 		{pluginTool, `{}`, "笔记插件 · lookup"},
 		{mcpTool, `{}`, "天气服务 · lookup"},
+		{use, `{"schema":"plugin","host":"notes","method":"lookup"}`, "笔记插件 · lookup"},
+		{use, `{"schema":"mcp","host":"天气服务","method":"lookup"}`, "天气服务 · lookup"},
+		{use, `{"schema":"https","host":"example.com/api"}`, "网络请求"},
+		{use, `{"schema":"fs","host":"note.txt","method":"read"}`, "读取文件"},
+		{use, `{"schema":"fs","method":"patch","payload":"..."}`, "编辑文件"},
+		{use, `{"schema":"skill","host":"review"}`, "技能 · review"},
 		{use, `{"uri":"plugin://notes/lookup?id=1"}`, "笔记插件 · lookup"},
 		{use, `{"uri":"mcp://天气服务/lookup?id=1"}`, "天气服务 · lookup"},
 		{use, `{"uri":"mcp://missing/lookup"}`, "MCP 调用"},
@@ -51,7 +57,7 @@ func TestToolLabels(t *testing.T) {
 		{use, `{"uri":"fs://stat?file=note.txt"}`, "查看文件信息"},
 		{use, `{"uri":"fs://read?file=note.txt&lines=1,3"}`, "读取文件"},
 		{use, `{"uri":"fs://grep?file=note.txt&keyword=test"}`, "搜索文件内容"},
-		{use, `{"uri":"fs://patch?diff=..."}`, "应用文件补丁"},
+		{use, `{"uri":"fs://patch?diff=..."}`, "编辑文件"},
 		{use, `{"uri":"skill://review"}`, "技能 · review"},
 		{tool{Builtin: "list", Name: "list"}, `{}`, "工具列表"},
 		{tool{Builtin: "list", Name: "list"}, `{"refresh":true}`, "刷新工具列表"},
@@ -140,14 +146,15 @@ func TestExecutablePluginPackage(t *testing.T) {
 		"manifest.json":          `{"id":"demo","name":"Demo","entry":"main.js","skills":["skills/review/SKILL.md"],"permissions":{"filesystemWrite":true}}`,
 		"skills/review/SKILL.md": "Check every row.",
 		"main.js": `
+   if (onecha !== oneach) throw new Error('missing legacy plugin alias')
    onecha.registerTool({
     name:'lookup',description:'Look up an ID',
     inputSchema:{type:'object',properties:{id:{type:'integer'},code:{type:'string'}},required:['id','code']},
     handler: async ({id,code}) => ({id,code})
    })
-   onecha.registerCommand({
+   oneach.registerCommand({
     path:['file','edit'],inputSchema:{type:'object',properties:{path:{type:'string'}},required:['path']},
-    handler:({path})=>{onecha.file.write(path,'updated');return 'saved'}
+    handler:({path})=>{oneach.file.write(path,'updated');return 'saved'}
    })
   `,
 	} {
@@ -188,6 +195,9 @@ func TestExecutablePluginPackage(t *testing.T) {
 			t.Fatalf("%s = %q, %v", uri, got, err)
 		}
 	}
+	if got, err := callTool(t, r, "use", json.RawMessage(`{"schema":"plugin","host":"demo","method":"lookup","payload":{"id":2,"code":"001"}}`)); err != nil || got != `{"id":2,"code":"001"}` {
+		t.Fatal(got, err)
+	}
 	var editName string
 	for name, entry := range r.tools {
 		if entry.Command == "file edit" {
@@ -206,7 +216,7 @@ func TestExecutablePluginPackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, item := range []string{"file edit", "plugin://demo/lookup", "skill://review"} {
+	for _, item := range []string{"file edit", `{"schema":"plugin","host":"demo","method":"lookup"}`, `{"schema":"skill","host":"review"}`} {
 		if !strings.Contains(list, item) {
 			t.Error(list)
 		}
@@ -258,10 +268,10 @@ func TestListThenCallAcrossModelRounds(t *testing.T) {
 		case 1, 2:
 			name, args := "list", `{}`
 			if requests == 2 {
-				if !bytes.Contains(body, []byte("skill://testing")) {
+				if !bytes.Contains(body, []byte(`{\"schema\":\"skill\",\"host\":\"testing\"}`)) {
 					t.Error("missing listing in followup")
 				}
-				name, args = "use", `{"uri":"skill://testing"}`
+				name, args = "use", `{"schema":"skill","host":"testing"}`
 			}
 			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_%d\",\"function\":{\"name\":%q,\"arguments\":%q}}]}}]}\n\n", requests, name, args)
 		case 3:
@@ -290,6 +300,12 @@ func TestListThenCallAcrossModelRounds(t *testing.T) {
 
 func testMCPServer() *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "lookup", Version: "1"}, nil)
+	type getInput struct {
+		Key string `json:"key"`
+	}
+	mcp.AddTool(server, &mcp.Tool{Name: "get"}, func(ctx context.Context, req *mcp.CallToolRequest, arg getInput) (*mcp.CallToolResult, any, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: arg.Key}}}, nil, nil
+	})
 	type input struct {
 		ID int `json:"id"`
 	}
@@ -300,7 +316,7 @@ func testMCPServer() *mcp.Server {
 }
 
 func TestMCPWorker(t *testing.T) {
-	if os.Args[len(os.Args)-1] != "--serve-onecha-test" {
+	if os.Args[len(os.Args)-1] != "--serve-oneach-test" {
 		return
 	}
 	if err := testMCPServer().Run(context.Background(), &mcp.StdioTransport{}); err != nil {
@@ -313,13 +329,13 @@ func TestMCPResourceTransports(t *testing.T) {
 	server := testMCPServer()
 	h := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true}))
 	defer h.Close()
-	endpoints := map[string]string{"http": h.URL}
+	endpoints := map[string]string{"http": h.URL + "/mcp"}
 	if !mobileHost() {
 		exe, err := os.Executable()
 		if err != nil {
 			t.Fatal(err)
 		}
-		argv, _ := json.Marshal([]string{exe, "-test.run=^TestMCPWorker$", "--", "--serve-onecha-test"})
+		argv, _ := json.Marshal([]string{exe, "-test.run=^TestMCPWorker$", "--", "--serve-oneach-test"})
 		endpoints["stdio"] = string(argv)
 	}
 	for kind, endpoint := range endpoints {
@@ -327,8 +343,28 @@ func TestMCPResourceTransports(t *testing.T) {
 			r := (&Mod{settings: Settings{Plugins: []Plugin{newMCPPlugin("demo", endpoint, true)}}}).toolRuntime()
 			defer r.close()
 			list, err := callTool(t, r, "list", map[string]bool{"refresh": true})
-			if err != nil || !strings.Contains(list, "mcp://demo/lookup") {
+			if err != nil || !strings.Contains(list, `{"schema":"mcp","host":"demo","method":"lookup"}`) {
 				t.Fatalf("%s %v", list, err)
+			}
+			targets := []string{"demo"}
+			if kind == "http" {
+				targets = append(targets, strings.TrimPrefix(endpoint, "http://"))
+			}
+			if _, err := callTool(t, r, "use", json.RawMessage(`{"schema":"mcp","host":"demo","method":"lookup","payload":{"id":"wrong type"}}`)); err == nil || len(r.clients) != 0 {
+				t.Fatal("expected validation before opening an MCP session")
+			}
+			for _, target := range targets {
+				args := map[string]any{"schema": "mcp", "host": target, "method": "lookup", "payload": map[string]int{"id": 42}}
+				if got, err := callTool(t, r, "use", args); err != nil || got != "id=42" {
+					t.Fatal(got, err)
+				}
+				args["method"], args["payload"] = "get", "001 +&%#"
+				if got, err := callTool(t, r, "use", args); err != nil || got != "001 +&%#" {
+					t.Fatal(got, err)
+				}
+			}
+			if len(r.clients) != 1 {
+				t.Fatal("expected one shared MCP session")
 			}
 			got, err := callTool(t, r, "use", map[string]string{"uri": "mcp://demo/lookup?id=1"})
 			if err != nil || got != "id=1" {

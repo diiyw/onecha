@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import shutil
 import sys
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -11,10 +12,14 @@ from urllib.request import Request, urlopen
 
 
 TAG = re.compile(r"v(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)")
-APK = "onecha.apk"
-IPA = "onecha.ipa"
-UNSIGNED_IPA = "onecha-unsigned.ipa"
-OTA_PLIST = "onecha-ios.plist"
+APK = "oneach.apk"
+IPA = "oneach.ipa"
+UNSIGNED_IPA = "oneach-unsigned.ipa"
+OTA_PLIST = "oneach-ios.plist"
+
+
+def release_tag():
+    return os.environ.get("ONEACH_TAG") or os.environ["ONECHA_TAG"]
 
 
 def version_parts(tag):
@@ -40,8 +45,9 @@ def stamp(tag, repo):
         encoding="utf-8",
     )
     with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
-        env.write(f"ONECHA_VERSION={version}\nONECHA_VERSION_CODE={version_code}\n")
-        env.write(f"ONECHA_IOS_BUILD={major + 1}.{minor}.{patch}\n")
+        for prefix in ("ONEACH", "ONECHA"):
+            env.write(f"{prefix}_VERSION={version}\n{prefix}_VERSION_CODE={version_code}\n")
+            env.write(f"{prefix}_IOS_BUILD={major + 1}.{minor}.{patch}\n")
 
 
 def asset_url(repo, tag, name):
@@ -56,13 +62,13 @@ def write_ota(profile_path, info_path, output):
     info = plistlib.loads(info_path.read_bytes())
     manifest = {"items": [{
         "assets": [{"kind": "software-package", "url": asset_url(
-            os.environ["GITHUB_REPOSITORY"], os.environ["ONECHA_TAG"], IPA
+            os.environ["GITHUB_REPOSITORY"], release_tag(), IPA
         )}],
         "metadata": {
             "bundle-identifier": info["CFBundleIdentifier"],
             "bundle-version": info["CFBundleVersion"],
             "kind": "software",
-            "title": "Onecha",
+            "title": "Oneach",
         },
     }]}
     (output / OTA_PLIST).write_bytes(plistlib.dumps(manifest))
@@ -90,7 +96,7 @@ def asset_metadata(path):
 
 
 def package(output):
-    tag = os.environ["ONECHA_TAG"]
+    tag = release_tag()
     version = version_parts(tag)
     apk = output / APK
     ipa = output / (IPA if (output / IPA).is_file() else UNSIGNED_IPA)
@@ -114,6 +120,14 @@ def package(output):
         base_tag = latest_release(os.environ["GITHUB_REPOSITORY"]).get("tag_name", "")
         if TAG.fullmatch(base_tag) and version_parts(base_tag) >= version:
             raise ValueError(f"{tag} must be newer than the current release {base_tag}")
+    (output / "oneach-update.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+
+    # Older clients require an exact match between the APK name in update.json
+    # and the onecha.apk release asset. Keep the signed bytes identical.
+    for path in [apk, ipa] + ([output / OTA_PLIST] if ios_ota else []):
+        shutil.copyfile(path, output / path.name.replace("oneach", "onecha", 1))
+    for platform in ("android", "ios"):
+        metadata[platform]["name"] = metadata[platform]["name"].replace("oneach", "onecha", 1)
     (output / "update.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
 
 
@@ -121,7 +135,7 @@ if __name__ == "__main__":
     try:
         match sys.argv[1:]:
             case ["stamp"]:
-                stamp(os.environ["ONECHA_TAG"], os.environ["GITHUB_REPOSITORY"])
+                stamp(release_tag(), os.environ["GITHUB_REPOSITORY"])
             case ["ota", profile, info, output]:
                 write_ota(Path(profile), Path(info), Path(output))
             case ["package", output]:

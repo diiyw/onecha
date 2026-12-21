@@ -7,7 +7,7 @@ set_target_properties(onix PROPERTIES
     IMPORTED_NO_SONAME TRUE
 )
 
-add_library(onixbridge SHARED onixbridge.c onecha_host.c)
+add_library(onixbridge SHARED onixbridge.c oneach_host.c)
 
 find_library(android-lib android)
 find_library(log-lib log)

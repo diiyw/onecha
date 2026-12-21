@@ -31,7 +31,7 @@ func modelContextConfigDir(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return filepath.Join(configDir, "onecha")
+	return filepath.Join(configDir, "oneach")
 }
 
 func TestModelContextSettings(t *testing.T) {

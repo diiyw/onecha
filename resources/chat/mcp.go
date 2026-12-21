@@ -33,7 +33,7 @@ func (c *mcpClient) connect(ctx context.Context, endpoint string) error {
 	} else {
 		transport = &mcp.StreamableClientTransport{Endpoint: endpoint, HTTPClient: c.http, DisableStandaloneSSE: true, MaxRetries: -1, MaxEventSize: maxResourceBytes}
 	}
-	client := mcp.NewClient(&mcp.Implementation{Name: "Onecha", Version: "1.0"}, &mcp.ClientOptions{Capabilities: &mcp.ClientCapabilities{}})
+	client := mcp.NewClient(&mcp.Implementation{Name: "Oneach", Version: "1.0"}, &mcp.ClientOptions{Capabilities: &mcp.ClientCapabilities{}})
 	session, err := client.Connect(ctx, transport, nil)
 	c.session = session
 	return err

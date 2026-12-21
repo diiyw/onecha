@@ -1,8 +1,8 @@
 package __JAVA_PACKAGE__;
 
-/** JNI declarations for the Onecha host bridge exported by the Go runtime. */
-public final class OnechaNative {
-	private OnechaNative() {}
+/** JNI declarations for the Oneach host bridge exported by the Go runtime. */
+public final class OneachNative {
+	private OneachNative() {}
 
 	static native int textEditFlags();
 	static native String textEditValue();

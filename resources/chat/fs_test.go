@@ -20,6 +20,11 @@ func useURI(t *testing.T, r *toolRuntime, uri string) (string, error) {
 	return callTool(t, r, "use", map[string]string{"uri": uri})
 }
 
+func patchRequest(diff string) useRequest {
+	payload, _ := json.Marshal(diff)
+	return useRequest{Schema: "fs", Method: "patch", Payload: payload}
+}
+
 func patchURI(diff string) string {
 	return "fs://patch?diff=" + url.QueryEscape(diff)
 }
@@ -44,12 +49,12 @@ func TestFSProtocol(t *testing.T) {
 		t.Fatal("obsolete file instructions")
 	}
 	for _, op := range []string{"stat", "read", "grep", "patch"} {
-		if !strings.Contains(list, "fs://"+op+"?") {
+		if !strings.Contains(list, `"method":"`+op+`"`) {
 			t.Fatalf("missing %s from list", op)
 		}
 	}
 	for _, op := range []string{"create", "write", "move", "delete"} {
-		if strings.Contains(list+defaultSystemPrompt, "fs://"+op) {
+		if strings.Contains(list+defaultSystemPrompt, `"method":"`+op+`"`) {
 			t.Fatalf("obsolete command %s", op)
 		}
 	}
@@ -120,7 +125,7 @@ func TestFSInvalidRequestsDoNotChangeFiles(t *testing.T) {
 		patchURI("diff --git a/a b/b\n@@ -1 +1 @@\n-one\n+new\n"),
 		patchURI(gitHeader("a") + "@@ -1 +1 @@\n-one\n+new\n" + gitHeader("a") + "@@ -1 +1 @@\n-new\n+again\n"),
 	}
-	for _, name := range []string{"missing/c", "../c", "sub/../c", ".onecha-c", "/c", ".", "a\\b"} {
+	for _, name := range []string{"missing/c", "../c", "sub/../c", ".oneach-c", ".onecha-c", "/c", ".", "a\\b"} {
 		bad = append(bad, patchURI(gitHeader(name)+"new file mode 100644\n"))
 	}
 	if runtime.GOOS != "windows" {
@@ -246,8 +251,8 @@ func TestFSConcurrentWrite(t *testing.T) {
 	results := make(chan error, 2)
 	for _, value := range []string{"one", "two"} {
 		go func() {
-			uri := patchURI(gitHeader("a") + "@@ -1 +1 @@\n-original\n+" + value + "\n")
-			_, err := r.use(t.Context(), uri, nil)
+			diff := gitHeader("a") + "@@ -1 +1 @@\n-original\n+" + value + "\n"
+			_, err := r.use(t.Context(), patchRequest(diff))
 			results <- err
 		}()
 	}
@@ -392,7 +397,7 @@ func BenchmarkFSStat(b *testing.B) {
 			b.SetBytes(int64(len(block) * mib))
 			b.ReportAllocs()
 			for b.Loop() {
-				if _, err := r.use(b.Context(), "fs://stat?file=report.txt", nil); err != nil {
+				if _, err := r.use(b.Context(), useRequest{Schema: "fs", Host: "report.txt", Method: "stat"}); err != nil {
 					b.Fatal(err)
 				}
 			}

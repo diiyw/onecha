@@ -64,18 +64,12 @@ func (sheet *svgStylesheet) parse(source string) error {
 				if len(rules) >= 512 {
 					return appError("workspace.svgTooLarge")
 				}
-				rules = append(rules, svgRule{selector, css.CalculateSpecificity(selector), style.String()})
+				rules = append(rules, svgRule{selector, selector.Analyze().Specificity, style.String()})
 			}
 		}
 	}
 	slices.SortStableFunc(rules, func(a, b svgRule) int {
-		if a.priority.ID != b.priority.ID {
-			return a.priority.ID - b.priority.ID
-		}
-		if a.priority.Class != b.priority.Class {
-			return a.priority.Class - b.priority.Class
-		}
-		return a.priority.Tag - b.priority.Tag
+		return a.priority.Compare(b.priority)
 	})
 	sheet.rules = rules
 	return nil
@@ -91,7 +85,7 @@ func (sheet *svgStylesheet) apply(t *xml.StartElement) error {
 	}
 	var style strings.Builder
 	for _, rule := range sheet.rules {
-		if css.Match(rule.selector, n) {
+		if css.Match(rule.selector, n, nil, nil) {
 			style.WriteString(rule.style)
 			sheet.expanded += len(rule.style)
 			if sheet.expanded > 4<<20 {

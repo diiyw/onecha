@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/diiyw/onecha/resources/chat/host"
-	"github.com/go-gl/mathgl/mgl32"
+	"github.com/diiyw/oneach/resources/chat/host"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/scene"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )

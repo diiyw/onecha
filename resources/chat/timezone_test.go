@@ -9,7 +9,7 @@ import (
 	"time"
 	_ "time/tzdata"
 
-	"github.com/diiyw/onecha/resources/chat/host"
+	"github.com/diiyw/oneach/resources/chat/host"
 )
 
 func TestHistoryUsesSystemCalendar(t *testing.T) {

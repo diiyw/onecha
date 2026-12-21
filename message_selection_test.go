@@ -40,7 +40,8 @@ func TestMessageTextSelection(t *testing.T) {
 		done(true)
 	}})
 	w := h.world
-	ui.RegisterRuntimeFeature[ui.FullRuntime](w)
+	ui.RegisterRuntimeFeature[ui.AllWidgets](w)
+	ui.RegisterRuntimeFeature[ui.HTMLRenderer](w)
 	h.click("back-history")
 	h.click("chat-existing")
 	h.click("theme-toggle")
@@ -70,7 +71,7 @@ func TestMessageTextSelection(t *testing.T) {
 	point := func(value string) (float64, float64) {
 		for _, label := range w.Query[scene.Text2D]().All {
 			text := label.Ref()
-			if text.Value == value {
+			if text.Value.String() == value {
 				r := text.Prelayout
 				return r.OriginX + float64(r.Width)/2, r.OriginY + float64(r.Height)/2 + float64(w.GetRef[scene.UIScroll](area).Position.Y())
 			}

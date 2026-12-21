@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.provider.MediaStore;
@@ -30,10 +31,10 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
 /**
- * OnechaHost polls commands queued by the Go runtime and answers them. Go never
+ * OneachHost polls commands queued by the Go runtime and answers them. Go never
  * calls into JNI, so every call here is a plain poll from the UI thread.
  */
-public final class OnechaHost {
+public final class OneachHost {
 	private static final int KIND_PICK_IMAGE = 1;
 	private static final int KIND_PICK_FILE = 2;
 	private static final int KIND_SECRET_GET = 3;
@@ -51,8 +52,8 @@ public final class OnechaHost {
 
 	private static final int REQUEST_PICK = 4107;
 	private static final int MAX_PICK_BYTES = 16 * 1024 * 1024;
-	private static final String KEY_ALIAS = "onecha.secrets";
-	private static final String SECRET_PREFIX = "onecha.secret.";
+	private static final String KEY_ALIAS = "oneach.secrets";
+	private static final String SECRET_PREFIX = "oneach.secret.";
 
 	private static Activity activity;
 	private static final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -61,7 +62,7 @@ public final class OnechaHost {
 	private static boolean busy = false;
 	private static String updatePayload;
 
-	private OnechaHost() {}
+	private OneachHost() {}
 
 	public static void attach(Activity host) {
 		activity = host;
@@ -74,7 +75,7 @@ public final class OnechaHost {
 	/** Polls one pending Go command and starts it. Called once per frame. */
 	public static void sync() {
 		if (busy) return;
-		long packed = OnechaNative.hostCommand();
+		long packed = OneachNative.hostCommand();
 		long sequence = packed >>> 8;
 		if (sequence == 0 || sequence == handledSequence) return;
 		handledSequence = sequence;
@@ -82,7 +83,7 @@ public final class OnechaHost {
 		int kind = (int) (packed & 0xffL);
 		switch (kind) {
 			case KIND_FILES_DIR:
-				OnechaNative.hostComplete(sequence, 0, activity.getFilesDir().getAbsolutePath(), null, 0);
+				OneachNative.hostComplete(sequence, 0, activity.getFilesDir().getAbsolutePath(), null, 0);
 				break;
 			case KIND_OPEN_WORKSPACE:
 			case KIND_EXPORT_FILE:
@@ -96,29 +97,29 @@ public final class OnechaHost {
 				startPick("*/*");
 				break;
 			case KIND_SECRET_GET:
-				secret(sequence, kind, OnechaNative.hostCommandText());
+				secret(sequence, kind, OneachNative.hostCommandText());
 				break;
 			case KIND_SECRET_SET:
-				secret(sequence, kind, OnechaNative.hostCommandText());
+				secret(sequence, kind, OneachNative.hostCommandText());
 				break;
 			case KIND_SECRET_DELETE:
-				secret(sequence, kind, OnechaNative.hostCommandText());
+				secret(sequence, kind, OneachNative.hostCommandText());
 				break;
 			case KIND_INSTALL_UPDATE:
-				startUpdate(sequence, OnechaNative.hostCommandText());
+				startUpdate(sequence, OneachNative.hostCommandText());
 				break;
 			case KIND_COPY_TEXT:
 				copyText(sequence);
 				break;
 			default:
-				OnechaNative.hostComplete(sequence, 1, "unknown host command", null, 0);
+				OneachNative.hostComplete(sequence, 1, "unknown host command", null, 0);
 				break;
 		}
 	}
 
 	private static void workspace(long sequence, int kind) {
 		try {
-			String path = new String(Base64.decode(OnechaNative.hostCommandText(), Base64.DEFAULT), StandardCharsets.UTF_8);
+			String path = new String(Base64.decode(OneachNative.hostCommandText(), Base64.DEFAULT), StandardCharsets.UTF_8);
 			if (kind == KIND_OPEN_WORKSPACE) {
 				Uri uri = WorkspaceProvider.directoryUri(activity, path);
 				Intent view = new Intent(Intent.ACTION_VIEW)
@@ -131,7 +132,7 @@ public final class OnechaHost {
 					browse.putExtra(DocumentsContract.EXTRA_INITIAL_URI, uri);
 					activity.startActivity(browse);
 				}
-				OnechaNative.hostComplete(sequence, 0, "", null, 0);
+				OneachNative.hostComplete(sequence, 0, "", null, 0);
 				return;
 			}
 			if (kind == KIND_SAVE_DOWNLOAD && Build.VERSION.SDK_INT >= 29) {
@@ -149,7 +150,7 @@ public final class OnechaHost {
 		} catch (RuntimeException error) {
 			busy = false;
 			exportFile = null;
-			OnechaNative.hostComplete(sequence, 1, error.toString(), null, 0);
+			OneachNative.hostComplete(sequence, 1, error.toString(), null, 0);
 		}
 	}
 
@@ -170,7 +171,7 @@ public final class OnechaHost {
 			ContentValues values = new ContentValues();
 			values.put(MediaStore.MediaColumns.DISPLAY_NAME, source.getName());
 			values.put(MediaStore.MediaColumns.MIME_TYPE, WorkspaceProvider.mime(source.getName()));
-			values.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/Onecha");
+			values.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/Oneach");
 			values.put(MediaStore.MediaColumns.IS_PENDING, 1);
 			uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
 			if (uri == null) throw new java.io.IOException("Cannot create download");
@@ -178,45 +179,45 @@ public final class OnechaHost {
 			values.clear();
 			values.put(MediaStore.MediaColumns.IS_PENDING, 0);
 			if (resolver.update(uri, values, null, null) != 1) throw new java.io.IOException("Cannot publish download");
-			OnechaNative.hostComplete(sequence, 0, "Download/Onecha/" + displayName(uri), null, 0);
+			OneachNative.hostComplete(sequence, 0, "Download/Oneach/" + displayName(uri), null, 0);
 		} catch (Exception error) {
 			if (uri != null) {
 				try { resolver.delete(uri, null, null); } catch (RuntimeException ignored) {}
 			}
-			OnechaNative.hostComplete(sequence, 1, error.toString(), null, 0);
+			OneachNative.hostComplete(sequence, 1, error.toString(), null, 0);
 		}
 	}
 
 	private static void copyText(long sequence) {
 		try {
 			ClipboardManager clipboard = activity.getSystemService(ClipboardManager.class);
-			byte[] bytes = Base64.decode(OnechaNative.hostCommandText(), Base64.DEFAULT);
-			clipboard.setPrimaryClip(ClipData.newPlainText("Onecha", new String(bytes, StandardCharsets.UTF_8)));
-			OnechaNative.hostComplete(sequence, 0, "", null, 0);
+			byte[] bytes = Base64.decode(OneachNative.hostCommandText(), Base64.DEFAULT);
+			clipboard.setPrimaryClip(ClipData.newPlainText("Oneach", new String(bytes, StandardCharsets.UTF_8)));
+			OneachNative.hostComplete(sequence, 0, "", null, 0);
 		} catch (RuntimeException error) {
-			OnechaNative.hostComplete(sequence, 1, error.toString(), null, 0);
+			OneachNative.hostComplete(sequence, 1, error.toString(), null, 0);
 		}
 	}
 
 	private static void startUpdate(long sequence, String payload) {
-		if (OnechaUpdater.needsPermission(activity)) {
+		if (OneachUpdater.needsPermission(activity)) {
 			updatePayload = payload;
 			busy = true;
 			try {
-				OnechaUpdater.requestPermission(activity);
+				OneachUpdater.requestPermission(activity);
 			} catch (RuntimeException error) {
 				updatePayload = null;
 				busy = false;
-				OnechaNative.hostComplete(sequence, 1, error.toString(), null, 0);
+				OneachNative.hostComplete(sequence, 1, error.toString(), null, 0);
 			}
 			return;
 		}
-		OnechaUpdater.start(activity, worker, sequence, payload);
+		OneachUpdater.start(activity, worker, sequence, payload);
 	}
 
 	private static void startPick(String type) {
 		if (activity == null) {
-			OnechaNative.hostComplete(pendingSequence, 1, "host activity is unavailable", null, 0);
+			OneachNative.hostComplete(pendingSequence, 1, "host activity is unavailable", null, 0);
 			return;
 		}
 		busy = true;
@@ -228,20 +229,20 @@ public final class OnechaHost {
 			activity.startActivityForResult(intent, REQUEST_PICK);
 		} catch (RuntimeException error) {
 			busy = false;
-			OnechaNative.hostComplete(pendingSequence, 1, String.valueOf(error), null, 0);
+			OneachNative.hostComplete(pendingSequence, 1, String.valueOf(error), null, 0);
 		}
 	}
 
 	/** Delivers the picker result. Called from MainActivity.onActivityResult. */
 	public static boolean onActivityResult(int requestCode, int resultCode, Intent data) {
-		if (requestCode == OnechaUpdater.REQUEST_INSTALL_PERMISSION) {
+		if (requestCode == OneachUpdater.REQUEST_INSTALL_PERMISSION) {
 			String payload = updatePayload;
 			updatePayload = null;
 			busy = false;
-			if (payload != null && !OnechaUpdater.needsPermission(activity)) {
-				OnechaUpdater.start(activity, worker, pendingSequence, payload);
+			if (payload != null && !OneachUpdater.needsPermission(activity)) {
+				OneachUpdater.start(activity, worker, pendingSequence, payload);
 			} else if (payload != null) {
-				OnechaNative.hostComplete(pendingSequence, 1, activity.getString(R.string.update_permission_required), null, 0);
+				OneachNative.hostComplete(pendingSequence, 1, activity.getString(R.string.update_permission_required), null, 0);
 			}
 			return true;
 		}
@@ -251,7 +252,7 @@ public final class OnechaHost {
 		busy = false;
 		final long sequence = pendingSequence;
 		if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
-			OnechaNative.hostComplete(sequence, 1, "cancelled", null, 0);
+			OneachNative.hostComplete(sequence, 1, "cancelled", null, 0);
 			return true;
 		}
 		final Uri uri = data.getData();
@@ -261,9 +262,9 @@ public final class OnechaHost {
 			worker.execute(() -> {
 				try {
 					writeExport(resolver, source, uri);
-					OnechaNative.hostComplete(sequence, 0, "", null, 0);
+					OneachNative.hostComplete(sequence, 0, "", null, 0);
 				} catch (Exception e) {
-					OnechaNative.hostComplete(sequence, 1, e.toString(), null, 0);
+					OneachNative.hostComplete(sequence, 1, e.toString(), null, 0);
 				}
 			});
 			return true;
@@ -271,9 +272,9 @@ public final class OnechaHost {
 		worker.execute(() -> {
 			try {
 				byte[] bytes = read(uri);
-				OnechaNative.hostComplete(sequence, 0, displayName(uri), bytes, bytes.length);
+				OneachNative.hostComplete(sequence, 0, displayName(uri), bytes, bytes.length);
 			} catch (Exception error) {
-				OnechaNative.hostComplete(sequence, 1, String.valueOf(error), null, 0);
+				OneachNative.hostComplete(sequence, 1, String.valueOf(error), null, 0);
 			}
 		});
 		return true;
@@ -323,21 +324,37 @@ public final class OnechaHost {
 					value = payload.substring(split + 1);
 				}
 				byte[] data = applySecret(kind, name, value);
-				OnechaNative.hostComplete(sequence, 0, kind == KIND_SECRET_GET ? "secret" : "stored", data, data.length);
+				OneachNative.hostComplete(sequence, 0, kind == KIND_SECRET_GET ? "secret" : "stored", data, data.length);
 			} catch (Exception error) {
-				OnechaNative.hostComplete(sequence, 1, String.valueOf(error), null, 0);
+				OneachNative.hostComplete(sequence, 1, String.valueOf(error), null, 0);
 			}
 		});
 	}
 
 	private static byte[] applySecret(int kind, String name, String value) throws Exception {
-		KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
-		keyStore.load(null);
+		SharedPreferences preferences = activity.getSharedPreferences("oneach", Activity.MODE_PRIVATE);
+		SharedPreferences legacy = activity.getSharedPreferences("onecha", Activity.MODE_PRIVATE);
+		String legacyKey = "onecha.secret." + name.replaceFirst("^oneach[.]", "onecha.");
 		if (kind == KIND_SECRET_DELETE) {
-			activity.getSharedPreferences("onecha", Activity.MODE_PRIVATE).edit().remove(SECRET_PREFIX + name).apply();
+			// Remove the fallback first so deleting a key cannot revive its previous value.
+			if (!legacy.edit().remove(legacyKey).commit() ||
+					!preferences.edit().remove(SECRET_PREFIX + name).commit()) {
+				throw new java.io.IOException("Unable to remove credential");
+			}
 			return new byte[0];
 		}
-		if (!keyStore.containsAlias(KEY_ALIAS)) {
+		KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+		keyStore.load(null);
+		String alias = KEY_ALIAS;
+		String packed = null;
+		if (kind == KIND_SECRET_GET) {
+			packed = preferences.getString(SECRET_PREFIX + name, null);
+			if (packed == null) {
+				packed = legacy.getString(legacyKey, null);
+				alias = "onecha.secrets";
+			}
+			if (packed == null) return new byte[0];
+		} else if (!keyStore.containsAlias(KEY_ALIAS)) {
 			KeyGenerator generator = KeyGenerator.getInstance("AES", "AndroidKeyStore");
 			generator.init(new android.security.keystore.KeyGenParameterSpec.Builder(
 				KEY_ALIAS, android.security.keystore.KeyProperties.PURPOSE_ENCRYPT | android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
@@ -346,20 +363,18 @@ public final class OnechaHost {
 				.build());
 			generator.generateKey();
 		}
-		SecretKey key = (SecretKey) keyStore.getKey(KEY_ALIAS, null);
-		android.content.SharedPreferences preferences = activity.getSharedPreferences("onecha", Activity.MODE_PRIVATE);
+		SecretKey key = (SecretKey) keyStore.getKey(alias, null);
 		if (kind == KIND_SECRET_SET) {
 			Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
 			cipher.init(Cipher.ENCRYPT_MODE, key);
 			byte[] encrypted = cipher.doFinal(value.getBytes("UTF-8"));
-			String packed = Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP) + ":" + Base64.encodeToString(encrypted, Base64.NO_WRAP);
+			packed = Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP) + ":" + Base64.encodeToString(encrypted, Base64.NO_WRAP);
 			if (!preferences.edit().putString(SECRET_PREFIX + name, packed).commit()) {
 				throw new java.io.IOException("Unable to save credential");
 			}
+			if (legacy.contains(legacyKey)) legacy.edit().remove(legacyKey).apply();
 			return new byte[0];
 		}
-		String packed = preferences.getString(SECRET_PREFIX + name, null);
-		if (packed == null) return new byte[0];
 		String[] parts = packed.split(":", 2);
 		if (parts.length != 2) return new byte[0];
 		Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");

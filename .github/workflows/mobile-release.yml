@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 env:
-  ONECHA_TAG: ${{ inputs.version || github.ref_name }}
+  ONEACH_TAG: ${{ inputs.version || github.ref_name }}
 
 jobs:
   models:
@@ -55,7 +55,7 @@ jobs:
           cache-dependency-path: host/android/app/build.gradle
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
         with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018 cmake;3.22.1'
+          packages: 'platform-tools platforms;android-35 platforms;android-37.0 build-tools;35.0.0 build-tools;37.0.0 ndk;27.2.12479018 cmake;3.22.1'
       - name: Install native build dependencies
         run: |
           sudo apt-get update
@@ -68,7 +68,7 @@ jobs:
         run: python3 .github/mobile/release.py stamp
       - name: Build APK
         run: |
-          export ONECHA_ANDROID_NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          export ONEACH_ANDROID_NDK="$ANDROID_HOME/ndk/27.2.12479018"
           go run -mod=mod ./.github/mobile -models-ready android
       - name: Sign APK
         env:
@@ -80,7 +80,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         with:
           name: apk
-          path: dist/release/onecha.apk
+          path: dist/release/oneach.apk
           if-no-files-found: error
 
   ios:
@@ -144,11 +144,11 @@ jobs:
         run: python3 .github/mobile/release.py package dist/release
       - uses: actions/upload-artifact@v6
         with:
-          name: onecha-${{ env.ONECHA_TAG }}
+          name: oneach-${{ env.ONEACH_TAG }}
           path: dist/release/*
           if-no-files-found: error
       - name: Publish GitHub Release
         if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$ONECHA_TAG" dist/release/* --verify-tag --generate-notes --latest
+        run: gh release create "$ONEACH_TAG" dist/release/* --verify-tag --generate-notes --latest

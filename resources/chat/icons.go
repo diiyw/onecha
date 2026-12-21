@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/diiyw/onecha/resources/branding"
+	"github.com/diiyw/oneach/resources/branding"
 	"github.com/onix-engine/onix/graphics"
 	graphicspng "github.com/onix-engine/onix/graphics/codec/png"
 	onixsvg "github.com/onix-engine/onix/images/svg"
@@ -108,6 +108,9 @@ var iconTextures = map[string]*graphics.Texture{}
 func resolveIcon(source string, width, height float32) (*graphics.Texture, bool) {
 	name := strings.TrimPrefix(source, iconPrefix)
 	if name == "onecha" {
+		name = "oneach"
+	}
+	if name == "oneach" {
 		if texture, ok := iconTextures[name]; ok {
 			return texture, texture != nil
 		}
@@ -134,7 +137,7 @@ func resolveIcon(source string, width, height float32) (*graphics.Texture, bool)
 		iconTextures[key] = nil
 		return nil, false
 	}
-	texture := graphics.TextureFromOwnedNRGBA(raster, graphics.TextureOptions{
+	texture := graphics.TextureFromOwnedImage(raster, graphics.TextureOptions{
 		SRGB: true, Mipmap: true, Usage: graphics.ResourceUsageDefault,
 	})
 	iconTextures[key] = texture

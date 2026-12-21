@@ -16,12 +16,19 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/diiyw/onecha/resources/chat/host"
+	"github.com/diiyw/oneach/resources/chat/host"
 )
 
 // Release builds stamp these values before Onix stages the app.
 var appVersion = "dev"
-var releaseRepo = "diiyw/onecha"
+
+const (
+	oneachRepo = "diiyw/oneach"
+	legacyRepo = "diiyw/onecha"
+)
+
+// The public repository still serves updates to installations under the old name.
+var releaseRepo = legacyRepo
 
 const (
 	updateEndpoint   = "https://omu.diiyw.com/api/update"
@@ -83,13 +90,15 @@ func (r appRelease) newerThan(current string) bool {
 }
 
 func (r appRelease) pageURL() string {
-	return "https://github.com/" + releaseRepo + "/releases/tag/v" + r.Version
+	return "https://github.com/" + r.Repo + "/releases/tag/v" + r.Version
 }
 
-func (r appRelease) asset(name string) releaseAsset {
-	for _, asset := range r.Assets {
-		if asset.Name == name {
-			return asset
+func (r appRelease) asset(names ...string) releaseAsset {
+	for _, name := range names {
+		for _, asset := range r.Assets {
+			if asset.Name == name {
+				return asset
+			}
 		}
 	}
 	return releaseAsset{}
@@ -104,7 +113,7 @@ func (r appRelease) iosURL() string {
 	if target, err := url.Parse(r.manifest.IOSUpdateURL); err == nil && secureUpdateURL(target) {
 		return target.String()
 	}
-	if plist := r.asset("onecha-ios.plist"); r.manifest.IOSOTA && plist.downloadable() {
+	if plist := r.asset("oneach-ios.plist", "onecha-ios.plist"); r.manifest.IOSOTA && plist.downloadable() {
 		return "itms-services://?action=download-manifest&url=" + url.QueryEscape(plist.DownloadURL)
 	}
 	return r.pageURL()
@@ -113,6 +122,8 @@ func (r appRelease) iosURL() string {
 func secureUpdateURL(target *url.URL) bool {
 	return target.Scheme == "https" && target.Hostname() != "" && target.User == nil
 }
+
+var errUpdateGateway = errors.New("HTTP 502")
 
 func fetchUpdateData(ctx context.Context, client *http.Client, endpoint string) ([]byte, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
@@ -127,6 +138,9 @@ func fetchUpdateData(ctx context.Context, client *http.Client, endpoint string) 
 	if response.StatusCode == http.StatusNotFound {
 		return nil, nil
 	}
+	if response.StatusCode == http.StatusBadGateway {
+		return nil, errUpdateGateway
+	}
 	if response.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("HTTP %d", response.StatusCode)
 	}
@@ -138,22 +152,37 @@ func fetchUpdateData(ctx context.Context, client *http.Client, endpoint string) 
 }
 
 func fetchAppRelease(ctx context.Context, client *http.Client, endpoint, current string) (*appRelease, error) {
-	query := url.Values{"repo": {releaseRepo}}
+	repo := releaseRepo
+	query := url.Values{"repo": {repo}}
 	if releaseVersionCode(current) != 0 {
 		query.Set("current", current)
 	}
 	data, err := fetchUpdateData(ctx, client, endpoint+"?"+query.Encode())
+	// The update service may return 502 for a redirected GitHub repository.
+	// Never retry a metadata or checksum failure against a different source.
+	if data == nil && (err == nil || errors.Is(err, errUpdateGateway)) && (repo == legacyRepo || repo == oneachRepo) {
+		if repo == legacyRepo {
+			repo = oneachRepo
+		} else {
+			repo = legacyRepo
+		}
+		query.Set("repo", repo)
+		fallback, fallbackErr := fetchUpdateData(ctx, client, endpoint+"?"+query.Encode())
+		if fallback != nil || err == nil {
+			data, err = fallback, fallbackErr
+		}
+	}
 	if err != nil || data == nil {
 		return nil, err
 	}
 	var release appRelease
 	if json.Unmarshal(data, &release) != nil || releaseVersionCode(release.Version) == 0 ||
-		release.Repo != releaseRepo || release.Tag != "v"+release.Version {
+		release.Repo != repo || release.Tag != "v"+release.Version {
 		return nil, errors.New("invalid release metadata")
 	}
 
-	// Use update.json to cross-check the APK and read iOS distribution settings.
-	manifest := release.asset("update.json")
+	// Prefer the Oneach manifest. Earlier releases only have update.json.
+	manifest := release.asset("oneach-update.json", "update.json")
 	if !release.newerThan(current) || manifest.Name == "" {
 		return &release, nil
 	}
@@ -172,7 +201,7 @@ func fetchAppRelease(ctx context.Context, client *http.Client, endpoint, current
 }
 
 func (r appRelease) androidCommand() (string, error) {
-	apk := r.asset("onecha.apk")
+	apk := r.asset("oneach.apk", "onecha.apk")
 	if !apk.downloadable() || (r.manifest.Version != "" && apk.updateAsset != r.manifest.Android) {
 		return "", errors.New("invalid APK metadata")
 	}

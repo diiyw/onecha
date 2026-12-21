@@ -8,10 +8,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/go-icons/twemoji"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/scene"
 	htmlui "github.com/onix-engine/onix/ui/html"
@@ -60,7 +60,7 @@ func (m *Mod) selectionCells(s *messageSelection) []selectionCell {
 	for entity, access := range c.Query[scene.Text2D]() {
 		text := access.Ref()
 		layout := text.Prelayout
-		if len(layout.Glyphs) == 0 || strings.TrimSpace(text.Value) == "" {
+		if len(layout.Glyphs) == 0 || strings.TrimSpace(text.Value.String()) == "" {
 			continue
 		}
 		r, ok := s.fragment(c, entity, layout.Width, layout.Height)

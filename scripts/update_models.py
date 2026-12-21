@@ -38,7 +38,7 @@ LOGO_ALIASES = {
 
 
 def download(url, allow_stale, *, binary=False):
-    request = Request(url, headers={"User-Agent": "Onecha/1.0"})
+    request = Request(url, headers={"User-Agent": "Oneach/1.0"})
     attempts = 1 if allow_stale else 3
     for attempt in range(attempts):
         try:

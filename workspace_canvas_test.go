@@ -32,7 +32,8 @@ func TestWorkspaceImageCanvas(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := newDragHarness(t)
-	ui.RegisterRuntimeFeature[ui.FullRuntime](h.world)
+	ui.RegisterRuntimeFeature[ui.AllWidgets](h.world)
+	ui.RegisterRuntimeFeature[ui.HTMLRenderer](h.world)
 	clock := scene.NewTime()
 	h.world.InsertResource(clock)
 	h.click("back-history")

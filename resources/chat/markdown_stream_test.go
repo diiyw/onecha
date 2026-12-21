@@ -13,6 +13,15 @@ import (
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
+type streamPNGDecoder struct{}
+
+func (streamPNGDecoder) DecodeImage(data []byte, name string, options graphics.TextureOptions) (*graphics.Texture, error) {
+	if ext := graphics.ImageExtension(name); ext != graphicspng.Extension {
+		return nil, graphics.UnsupportedImageFormat(ext)
+	}
+	return graphicspng.Decode(data, options)
+}
+
 // Run against the real templates and layout, with an isolated settings store.
 func newStreamingChat(t testing.TB) (*Mod, htmlui.Node) {
 	t.Helper()
@@ -43,9 +52,8 @@ func newStreamingChat(t testing.TB) (*Mod, htmlui.Node) {
 		t.Fatal(err)
 	}
 	type profile = module.WithContent[module.WithContent[module.Render2D, module.LayoutContent], module.HTMLContent]
-	type decoder = graphics.ImageDecoderSet[graphics.NoImageDecoder, graphics.NoImageDecoder, graphicspng.Decoder, graphics.NoImageDecoder, graphics.NoImageDecoder]
 	world := ecs.NewWorld()
-	runtime, err := module.New[profile](world, plan, registry, module.Options{Source: source, Resources: project.ImageFeature[decoder]{}})
+	runtime, err := module.New[profile](world, plan, registry, module.Options{Source: source, Resources: project.ImageFeature[streamPNGDecoder]{}})
 	if err != nil {
 		t.Fatal(err)
 	}

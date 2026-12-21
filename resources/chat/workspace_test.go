@@ -19,7 +19,7 @@ func TestWorkspaceToolRoot(t *testing.T) {
 	m := &Mod{store: &store{path: filepath.Join(home, "private", "settings.json")}}
 	r := m.toolRuntime()
 	defer r.close()
-	dir := filepath.Join(home, "Documents", "Onecha")
+	dir := filepath.Join(home, "Documents", "Oneach")
 	if len(r.fileRoots) != 1 || r.fileRoots[0] != dir {
 		t.Fatal(r.fileRoots)
 	}
@@ -55,6 +55,22 @@ func TestWorkspaceToolRoot(t *testing.T) {
 	}
 }
 
+func TestDesktopWorkspaceAfterRename(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	m := &Mod{}
+	for _, name := range []string{"Onecha", "Oneach"} {
+		dir := filepath.Join(home, "Documents", name)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := m.workspaceDir(); err != nil || got != dir {
+			t.Fatalf("workspaceDir() = %q, %v, want %q", got, err, dir)
+		}
+	}
+}
+
 func TestWorkspaceOperations(t *testing.T) {
 	dir := t.TempDir()
 	root, err := os.OpenRoot(dir)
@@ -62,7 +78,7 @@ func TestWorkspaceOperations(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	for _, name := range []string{"", "../out", "..", "/etc", "a/../../x", "a/..", "./x", "bad\x00name", "a\\b", ".onecha-tmp", filepath.Join(dir, "absolute")} {
+	for _, name := range []string{"", "../out", "..", "/etc", "a/../../x", "a/..", "./x", "bad\x00name", "a\\b", ".oneach-tmp", ".onecha-tmp", filepath.Join(dir, "absolute")} {
 		if path, err := workspaceTarget(".", name); err == nil {
 			t.Fatalf("accepted %q as %q", name, path)
 		}

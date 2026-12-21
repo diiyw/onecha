@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/diiyw/onecha/resources/chat/host"
+	"github.com/diiyw/oneach/resources/chat/host"
 )
 
 // applyResult applies one background outcome on the Onix thread.

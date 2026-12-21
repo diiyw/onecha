@@ -81,7 +81,7 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
     }
 
     private void showTextEditMenu(int x, int y) {
-        final int flags = OnechaNative.textEditFlags();
+        final int flags = OneachNative.textEditFlags();
         final EditorConnection editor = currentInputConnection;
         if ((flags & TEXT_EDIT_PRESSED) == 0 || editor == null) {
             return;
@@ -183,16 +183,16 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
         }
         if (insetsChanged) {
             float height = Math.max(1, getHeight());
-            OnechaNative.setWindowInsets(Math.min(1f, topInset / height), Math.min(1f, keyboardOverlap / height));
+            OneachNative.setWindowInsets(Math.min(1f, topInset / height), Math.min(1f, keyboardOverlap / height));
             insetsChanged = false;
         }
         NativeBridge.update();
-        boolean light = OnechaNative.isLightTheme();
+        boolean light = OneachNative.isLightTheme();
         if (light != lightStatusBar) {
             systemBars.setAppearanceLightStatusBars(light);
             lightStatusBar = light;
         }
-        OnechaHost.sync();
+        OneachHost.sync();
         final long nextTextInputConfig = NativeBridge.textInputConfig();
         if (nextTextInputConfig != textInputConfig) {
             setTextInputConfig(nextTextInputConfig, NativeBridge.textInputValue());
@@ -217,7 +217,7 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
 
     public void onPause() {
         if (imageGesture) {
-            OnechaNative.imageTouch(false, -1, 0, 0, 0, 0);
+            OneachNative.imageTouch(false, -1, 0, 0, 0, 0);
             imageGesture = false;
         }
         finishTextEditMenu();
@@ -260,7 +260,7 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
         final int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             finishTextEditMenu();
-            imageGesture = OnechaNative.imageTouch(true, 1, event.getX(), event.getY(), 0, 0);
+            imageGesture = OneachNative.imageTouch(true, 1, event.getX(), event.getY(), 0, 0);
             if (imageGesture) return true;
         } else if (imageGesture) {
             // ACTION_POINTER_UP still includes the lifted finger.
@@ -274,7 +274,7 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
                 count = action == MotionEvent.ACTION_UP ? 0 : -1;
                 imageGesture = false;
             }
-            OnechaNative.imageTouch(false, count, event.getX(first), event.getY(first),
+            OneachNative.imageTouch(false, count, event.getX(first), event.getY(first),
                     count > 1 ? event.getX(second) : 0, count > 1 ? event.getY(second) : 0);
             return true;
         }
@@ -346,7 +346,7 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
         if (currentInputConnection == null) {
             currentInputConnection = new EditorConnection(
                     textInputConfig, NativeBridge.textInputValue(),
-                    (OnechaNative.textEditFlags() & TEXT_EDIT_PASSWORD) != 0);
+                    (OneachNative.textEditFlags() & TEXT_EDIT_PASSWORD) != 0);
         }
         EditorConnection editor = currentInputConnection;
         final int kind = (int)((textInputConfig >> 2) & 0x3);
@@ -382,7 +382,7 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
         textInputConfig = config;
         if (textInputActive()) {
             currentInputConnection = new EditorConnection(config, initialValue,
-                    (OnechaNative.textEditFlags() & TEXT_EDIT_PASSWORD) != 0);
+                    (OneachNative.textEditFlags() & TEXT_EDIT_PASSWORD) != 0);
             requestFocus();
             inputMethodManager.restartInput(this);
             inputMethodManager.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT);
@@ -452,7 +452,7 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
         }
 
         void syncTextForMenu() {
-            final String value = OnechaNative.textEditValue();
+            final String value = OneachNative.textEditValue();
             if (value != null && !value.contentEquals(text)) {
                 text.replace(0, text.length(), value);
                 syncSelection();

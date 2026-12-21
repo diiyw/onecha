@@ -107,7 +107,7 @@ type tool struct {
 	Name        string
 	Description string
 	Schema      json.RawMessage
-	// Builtin identifies a tool implemented by Onecha itself. MCP tools leave
+	// Builtin identifies a tool implemented by Oneach itself. MCP tools leave
 	// this empty and are dispatched through the MCP client.
 	Builtin string
 	Plugin  *Plugin

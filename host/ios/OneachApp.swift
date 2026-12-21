@@ -1,7 +1,7 @@
 import UIKit
 
 @main
-final class OnechaApp: UIResponder, UIApplicationDelegate {
+final class OneachApp: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     private func syncTimeZone() {

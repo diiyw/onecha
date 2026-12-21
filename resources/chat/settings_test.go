@@ -64,3 +64,37 @@ func TestProviderSettingsMigrationAndSwitching(t *testing.T) {
 		t.Fatalf("unexpected providers after reload: %+v", loaded)
 	}
 }
+
+func TestStoreAfterRename(t *testing.T) {
+	root := t.TempDir()
+	fresh := filepath.Join(root, "oneach", "settings.json")
+	if got := settingsPath(root); got != fresh {
+		t.Fatalf("new installation used %q", got)
+	}
+	legacy := store{path: filepath.Join(root, "onecha", "settings.json")}
+	if err := legacy.save(Settings{LightTheme: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := legacy.saveChat(&conversation{id: "demo", draft: "original draft"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := legacy.saveSecret("demo", "example"); err != nil {
+		t.Fatal(err)
+	}
+	current := store{path: settingsPath(root)}
+	if !current.load().LightTheme {
+		t.Fatal("legacy settings missing")
+	}
+	if chats, err := current.loadHistory(nil); err != nil || len(chats) != 1 || chats[0].draft != "original draft" {
+		t.Fatalf("legacy history: %v, %v", chats, err)
+	}
+	if data, err := os.ReadFile(current.secretPath("demo")); err != nil || string(data) != "example" {
+		t.Fatalf("legacy secret unavailable: %v", err)
+	}
+	if err := os.Mkdir(filepath.Dir(fresh), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if settingsPath(root) != fresh || !legacy.load().LightTheme {
+		t.Fatal("coexisting settings directories must remain independent")
+	}
+}

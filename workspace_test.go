@@ -22,7 +22,7 @@ func workspaceTestDir(t *testing.T) string {
 	for _, name := range []string{"HOME", "USERPROFILE", "XDG_CONFIG_HOME", "AppData"} {
 		t.Setenv(name, home)
 	}
-	return filepath.Join(home, "Documents", "Onecha")
+	return filepath.Join(home, "Documents", "Oneach")
 }
 
 func TestWorkspaceDrawer(t *testing.T) {
@@ -325,7 +325,8 @@ func TestWorkspacePreviewFromChat(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := newDragHarness(t)
-	ui.RegisterRuntimeFeature[ui.FullRuntime](h.world)
+	ui.RegisterRuntimeFeature[ui.AllWidgets](h.world)
+	ui.RegisterRuntimeFeature[ui.HTMLRenderer](h.world)
 	h.click("back-history")
 	h.click("chat-paper")
 	state, frame := h.touchFrames()
@@ -334,7 +335,7 @@ func TestWorkspacePreviewFromChat(t *testing.T) {
 		t.Helper()
 		for _, label := range h.world.Query[scene.Text2D]().All {
 			text := label.Ref()
-			if strings.Contains(text.Value, match) {
+			if strings.Contains(text.Value.String(), match) {
 				r := text.Prelayout
 				return r.OriginX + float64(r.Width)/2, r.OriginY + float64(r.Height)/2
 			}

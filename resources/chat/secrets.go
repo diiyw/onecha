@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/diiyw/onecha/resources/chat/host"
+	"github.com/diiyw/oneach/resources/chat/host"
 )
 
 type secretRequest struct {
@@ -65,7 +65,7 @@ func (m *Mod) startSecretRequest() {
 		request := m.secretQueue[0]
 		m.secretQueue[0] = secretRequest{}
 		m.secretQueue = m.secretQueue[1:]
-		name := "onecha.apiKey"
+		name := "oneach.apiKey"
 		if request.id != string(protocolOpenAI) {
 			name += "." + request.id
 		}

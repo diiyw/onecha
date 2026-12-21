@@ -227,11 +227,11 @@ func TestKeyboardReachesModule(t *testing.T) {
 		t.Fatal("tapping an empty prompt must start text input")
 	}
 	state.EndFrame()
-	state.CommitText("你好 Onecha")
+	state.CommitText("你好 Oneach")
 	if err := ui.UpdateSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
-	if got := htmlui.ControlValue(world, field); got != "你好 Onecha" {
+	if got := htmlui.ControlValue(world, field); got != "你好 Oneach" {
 		t.Fatalf("prompt contains %q", got)
 	}
 	reader := &ecs.MessageReader[htmlui.Event]{}
@@ -264,7 +264,7 @@ func TestKeyboardReachesModule(t *testing.T) {
 	if err := ui.UpdateSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
-	if got := htmlui.ControlValue(world, field); got != "你好 Onecha\n" {
+	if got := htmlui.ControlValue(world, field); got != "你好 Oneach\n" {
 		t.Fatalf("Shift+Enter left prompt value %q", got)
 	}
 	if after := childCount(t, world, page, "messages"); after != before {
@@ -338,7 +338,7 @@ func TestRealTapAtCoordinates(t *testing.T) {
 	default:
 		t.Setenv("XDG_CONFIG_HOME", configDir)
 	}
-	settingsDir := filepath.Join(configDir, "onecha")
+	settingsDir := filepath.Join(configDir, "oneach")
 	if err := os.MkdirAll(settingsDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -543,7 +543,7 @@ func TestRealTapAtCoordinates(t *testing.T) {
 		if !ok {
 			t.Fatal("missing control", id)
 		}
-		for _, row := range world.Query2[htmlui.ControlVisual, scene.UIBackground2D]().All {
+		for _, row := range world.Query2[htmlui.ControlVisual, scene.UIShape2D[scene.UIBackground]]().All {
 			visual := row.A.Ref()
 			if visual.Control == field && visual.Kind == htmlui.ControlVisualCaret && !visual.Selection {
 				if color := row.B.Ref().Shape.Fill; color != want {

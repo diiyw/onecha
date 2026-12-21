@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/diiyw/onecha/resources/chat/host"
+	"github.com/diiyw/oneach/resources/chat/host"
 )
 
 // send posts the composer content and starts one streaming completion.
@@ -269,8 +269,8 @@ func (m *Mod) pick(image bool) {
 	m.hostPoll = host.Issue(kind, "")
 }
 
-const defaultSystemPrompt = `你是 OneCha 的助手。需要读取文件、查询当前信息、核实数据或执行操作时，如果有合适的工具，先调用工具，再根据结果推进任务。若用户要求执行操作，请在授权范围内实际执行。
-如果不确定有哪些可用工具或技能，调用 list 查找，然后选用与任务相关的工具。用户可以从「工作空间」查看你生成的文件。默认用相对路径保存到工作空间，告知用户文件名。文件操作通过 use 的 fs:// 资源完成。修改前先用 fs://grep 或 fs://read 定位原文，再用 fs://patch 一次提交涉及的所有文件。
+const defaultSystemPrompt = `你是 Oneach 的助手。需要读取文件、查询当前信息、核实数据或执行操作时，如果有合适的工具，先调用工具，再根据结果推进任务。若用户要求执行操作，请在授权范围内实际执行。
+如果不确定有哪些可用工具或技能，调用 list 查找，然后选用与任务相关的工具。用户可以从「工作空间」查看你生成的文件。默认用相对路径保存到工作空间，告知用户文件名。文件操作调用 use，schema 填 fs。修改前先用 grep 或 read 定位原文，再用 patch 一次提交涉及的所有文件。
 根据工具结果继续处理，直到完成任务或遇到无法解决的阻碍。如果调用失败，先看错误信息，能修正参数或改用其他合适工具时继续尝试。最终答复应如实说明已完成和已验证的事项。
 能够直接回答、且无需工具查验的问题，直接回答。`
 
@@ -295,13 +295,16 @@ func (m *Mod) enabledTools() map[string]tool {
 		"use": {
 			Name:    "use",
 			Builtin: "use",
-			Description: `调用工具用 mcp://服务/工具 或 plugin://插件/工具，查询字符串传参。读取技能用 skill://名称。HTTP(S) 默认 GET，POST 可传 headers 和 body。
-文件操作的 uri（查询参数值须 URL 编码，尤其是 &、+、#、%、换行）：
-fs://stat?file=路径 返回 JSON，包含类型 type（file 或 directory）、修改时间 modifiedAt 和权限 mode。普通文件另含字节数 size 和总行数 totalLines。用 file=. 查询工作空间根目录，不列出目录内容。
-fs://read?file=路径 读取全文，可加 &lines=100,200（从 1 开始，含首尾）。
-fs://grep?file=路径&keyword=关键词 按字面搜索，区分大小写，返回行号和原文。
-fs://patch?diff=补丁 一次新建、修改、删除或重命名多个文件。传 URL 编码的 UTF-8 Git diff，每个文件以 diff --git a/旧路径 b/新路径 开头，路径相对工作空间。接 --- a/旧路径 和 +++ b/新路径，新建时旧侧、删除时新侧写 /dev/null。重命名用 rename from 旧路径 和 rename to 新路径。每块以 @@ -旧行号,行数 +新行号,行数 @@ 开头，逐行用空格、-、+ 表示上下文、删除、新增。行号、行数及原文须准确，+ 编码为 %2B，换行为 %0A。`,
-			Schema: json.RawMessage(`{"type":"object","properties":{"uri":{"type":"string"},"method":{"type":"string","enum":["GET","POST"]},"headers":{"type":"object","additionalProperties":{"type":"string"}},"body":{"type":"string"}},"required":["uri"]}`),
+			Description: `schema 指定协议，host 指定目标，method 指定操作，payload 传参数或原文。
+mcp、plugin：host 填 list 中的服务名或插件 ID，method 填工具名，payload 按工具定义传 JSON 对象。MCP 也可填已配置的主机、端口和路径，如 127.0.0.1:8080/mcp。只有一个字符串参数时可直接传字符串。
+skill：只需 schema 和 host（技能名）。
+http、https：host 包含路径，不带协议前缀，如 example.com/api。method 默认 get，payload 对象自动转查询参数。post 将对象作为 JSON、字符串作为原文发送。可传 headers。
+fs：host 是文件路径，不做 URL 编码。示例：
+{"schema":"fs","host":".","method":"stat"} 查看文件或目录的类型、修改时间和权限，普通文件另含字节数 size 和总行数 totalLines。不列出目录内容。
+{"schema":"fs","host":"main.go","method":"read","payload":{"lines":"1,100"}} 从 1 开始，含首尾。省略 payload 读取全文。
+{"schema":"fs","host":"main.go","method":"grep","payload":{"keyword":"func"}} 按字面搜索，区分大小写，返回行号和原文。
+{"schema":"fs","method":"patch","payload":"diff --git a/empty.txt b/empty.txt\nnew file mode 100644\n"} 一次新建、修改、删除或重命名多个文件。payload 传 UTF-8 Git diff 原文，不做 URL 编码。每个文件以 diff --git a/旧路径 b/新路径 开头，路径相对工作空间。接 --- a/旧路径 和 +++ b/新路径，新建时旧侧、删除时新侧写 /dev/null。重命名用 rename from 旧路径 和 rename to 新路径。每块以 @@ -旧行号,行数 +新行号,行数 @@ 开头，逐行用空格、-、+ 表示上下文、删除、新增。行号、行数及原文须准确。`,
+			Schema: json.RawMessage(`{"type":"object","properties":{"schema":{"type":"string","enum":["mcp","plugin","skill","http","https","fs"]},"host":{"type":"string","description":"除 fs patch 外必填"},"method":{"type":"string"},"payload":{"anyOf":[{"type":"object"},{"type":"string"}]},"headers":{"type":"object","additionalProperties":{"type":"string"}}},"required":["schema"],"additionalProperties":false}`),
 		},
 		"shell": {
 			Name:        "shell",

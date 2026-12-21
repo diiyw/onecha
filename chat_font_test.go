@@ -24,7 +24,8 @@ func TestChatFontSize(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := newDragHarness(t)
-	ui.RegisterRuntimeFeature[ui.FullRuntime](h.world)
+	ui.RegisterRuntimeFeature[ui.AllWidgets](h.world)
+	ui.RegisterRuntimeFeature[ui.HTMLRenderer](h.world)
 	h.click("back-history")
 	h.click("chat-existing")
 	draft := strings.Repeat("hello world ", 10)
@@ -48,11 +49,11 @@ func TestChatFontSize(t *testing.T) {
 		want := map[string]float64{"Question": messageSize, "Answer": messageSize, draft: draftSize}
 		for entity := range h.world.Query[scene.Text2D]().All {
 			label, _ := h.world.Get[scene.Text2D](entity)
-			if px, ok := want[label.Value]; ok {
+			if px, ok := want[label.Value.String()]; ok {
 				if label.FontSize != px || label.LineHeight <= float32(px) {
-					t.Errorf("%s: %q font size %v, line height %v, want %vpx with leading", size, label.Value, label.FontSize, label.LineHeight, px)
+					t.Errorf("%s: %q font size %v, line height %v, want %vpx with leading", size, label.Value.String(), label.FontSize, label.LineHeight, px)
 				}
-				delete(want, label.Value)
+				delete(want, label.Value.String())
 			}
 		}
 		if len(want) != 0 {

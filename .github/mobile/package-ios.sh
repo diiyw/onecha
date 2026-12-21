@@ -4,9 +4,12 @@ set -euo pipefail
 root="$PWD"
 host="$root/dist/ios/host"
 output="$root/dist/release"
+# Existing signed installations must keep their bundle identifier.
 bundle_id="${IOS_BUNDLE_ID:-dev.onix.onecha}"
+version="${ONEACH_VERSION:-${ONECHA_VERSION:?}}"
+build_number="${ONEACH_IOS_BUILD:-${ONECHA_IOS_BUILD:?}}"
 work=$(mktemp -d)
-keychain="$work/onecha.keychain-db"
+keychain="$work/oneach.keychain-db"
 profile=""
 cleanup() {
     if [[ -e "$keychain" ]]; then
@@ -21,7 +24,7 @@ trap cleanup EXIT
 mkdir -p "$output" "$work/Payload"
 
 signing=(CODE_SIGNING_ALLOWED=NO)
-ipa=onecha-unsigned.ipa
+ipa=oneach-unsigned.ipa
 if [[ -n "${IOS_P12_BASE64:-}" || -n "${IOS_PROFILE_BASE64:-}" ]]; then
     : "${IOS_P12_BASE64:?}" "${IOS_PROFILE_BASE64:?}"
     printf '%s' "$IOS_P12_BASE64" | base64 -D > "$work/certificate.p12"
@@ -43,23 +46,23 @@ if [[ -n "${IOS_P12_BASE64:-}" || -n "${IOS_PROFILE_BASE64:-}" ]]; then
     profile="$profile_dir/$uuid.mobileprovision"
     cp "$work/profile.mobileprovision" "$profile"
     signing=(CODE_SIGN_STYLE=Manual "DEVELOPMENT_TEAM=$team" "PROVISIONING_PROFILE=$uuid" "CODE_SIGN_IDENTITY=$identity")
-    ipa=onecha.ipa
+    ipa=oneach.ipa
 fi
 
 cd "$host"
 xcodegen generate
-xcodebuild -project Onecha.xcodeproj -scheme Onecha -configuration Release \
+xcodebuild -project Oneach.xcodeproj -scheme Oneach -configuration Release \
     -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$work/build" \
     ARCHS=arm64 "PRODUCT_BUNDLE_IDENTIFIER=$bundle_id" \
-    "MARKETING_VERSION=${ONECHA_VERSION:?}" "CURRENT_PROJECT_VERSION=${ONECHA_IOS_BUILD:?}" \
+    "MARKETING_VERSION=$version" "CURRENT_PROJECT_VERSION=$build_number" \
     "${signing[@]}" build
 
-app="$work/build/Build/Products/Release-iphoneos/Onecha.app"
-if [[ "$ipa" == onecha.ipa ]]; then
+app="$work/build/Build/Products/Release-iphoneos/Oneach.app"
+if [[ "$ipa" == oneach.ipa ]]; then
     codesign --verify --strict "$app"
     if [[ "${IOS_OTA_ENABLED:-false}" == true ]]; then
         python3 "$root/.github/mobile/release.py" ota "$work/profile.plist" "$app/Info.plist" "$output"
     fi
 fi
-mv "$app" "$work/Payload/Onecha.app"
+mv "$app" "$work/Payload/Oneach.app"
 ditto -c -k --keepParent "$work/Payload" "$output/$ipa"

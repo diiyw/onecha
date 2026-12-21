@@ -30,7 +30,7 @@ public final class MainActivity extends Activity {
 
     private static void syncTimeZone() {
         TimeZone zone = TimeZone.getDefault();
-        OnechaNative.setTimeZone(zone.getID(), zone.getOffset(System.currentTimeMillis()) / 1000);
+        OneachNative.setTimeZone(zone.getID(), zone.getOffset(System.currentTimeMillis()) / 1000);
     }
 
     @Override
@@ -61,7 +61,7 @@ public final class MainActivity extends Activity {
 			ViewGroup.LayoutParams.MATCH_PARENT
 		));
 		NativeBridge.initPlatformServices(rootView);
-		OnechaHost.attach(this);
+		OneachHost.attach(this);
     }
 
     @Override
@@ -81,14 +81,14 @@ public final class MainActivity extends Activity {
 
 	@Override
 	protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
-		if (!OnechaHost.onActivityResult(requestCode, resultCode, data)) {
+		if (!OneachHost.onActivityResult(requestCode, resultCode, data)) {
 			super.onActivityResult(requestCode, resultCode, data);
 		}
 	}
 
 	@Override
 	protected void onDestroy() {
-		OnechaHost.detach();
+		OneachHost.detach();
 		NativeBridge.shutdownPlatformServices();
 		super.onDestroy();
 	}

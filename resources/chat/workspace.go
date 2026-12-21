@@ -19,7 +19,7 @@ import (
 )
 
 // Both the drawer and each new tool runtime resolve the same first file root.
-// The Android DocumentsProvider publishes only files/workspace, never files/onecha.
+// The Android DocumentsProvider publishes only files/workspace, never files/oneach.
 func (m *Mod) workspaceDir() (string, error) {
 	if len(m.settings.FileRoots) > 0 {
 		if strings.TrimSpace(m.settings.FileRoots[0]) == "" {
@@ -38,15 +38,20 @@ func (m *Mod) workspaceDir() (string, error) {
 		if err != nil {
 			return "", err
 		}
-		dir = filepath.Join(home, "Documents", "Onecha")
 		if runtime.GOOS == "ios" {
 			dir = filepath.Join(home, "Documents", "Workspace")
+		} else {
+			dir = appDirectory(filepath.Join(home, "Documents"), "Oneach", "Onecha")
 		}
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", err
 	}
 	return dir, nil
+}
+
+func workspaceTemporary(name string) bool {
+	return strings.HasPrefix(name, ".oneach-") || strings.HasPrefix(name, ".onecha-")
 }
 
 // Accept paths relative to the displayed directory, including ../ for moves.
@@ -57,7 +62,7 @@ func workspaceTarget(dir, name string) (string, error) {
 		return "", appError("workspace.invalid")
 	}
 	for _, part := range strings.Split(filepath.ToSlash(name), "/") {
-		if part == "" || part == "." || strings.HasPrefix(part, ".onecha-") {
+		if part == "" || part == "." || workspaceTemporary(part) {
 			return "", appError("workspace.invalid")
 		}
 	}
@@ -84,7 +89,7 @@ func listWorkspace(dir, path string) ([]os.FileInfo, error) {
 		return nil, err
 	}
 	entries = slices.DeleteFunc(entries, func(info os.FileInfo) bool {
-		return (!info.IsDir() && !info.Mode().IsRegular()) || strings.HasPrefix(info.Name(), ".onecha-")
+		return (!info.IsDir() && !info.Mode().IsRegular()) || workspaceTemporary(info.Name())
 	})
 	slices.SortFunc(entries, func(a, b os.FileInfo) int {
 		if a.IsDir() != b.IsDir() {

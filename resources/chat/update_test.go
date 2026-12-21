@@ -20,7 +20,7 @@ func TestFetchAppReleaseDownloads(t *testing.T) {
 	hash := strings.Repeat("a", 64)
 	manifest := fmt.Sprintf(`{
 		"version":"1.2.10",
-		"android":{"name":"onecha.apk","size":200,"sha256":%q},
+		"android":{"name":"oneach.apk","size":200,"sha256":%q},
 		"ios_ota":true
 	}`, hash)
 	apkURL := server.URL + "/download/full?token=abc"
@@ -32,9 +32,10 @@ func TestFetchAppReleaseDownloads(t *testing.T) {
 		fmt.Fprintf(w, `{
 			"repo":%q, "tag":"v1.2.10", "latestVersion":"1.2.10", "updateAvailable":true, "downloadUrl":null,
 			"assets":[
-				{"name":"onecha.apk","size":200,"sha256":%q,"downloadUrl":%q},
-				{"name":"onecha-ios.plist","size":150,"sha256":%q,"downloadUrl":%q},
-				{"name":"update.json","size":%d,"sha256":"%x","downloadUrl":%q}
+				{"name":"oneach.apk","size":200,"sha256":%q,"downloadUrl":%q},
+				{"name":"oneach-ios.plist","size":150,"sha256":%q,"downloadUrl":%q},
+				{"name":"update.json"},
+				{"name":"oneach-update.json","size":%d,"sha256":"%x","downloadUrl":%q}
 			]
 		}`, releaseRepo, hash, apkURL, hash, plistURL,
 			len(manifest), sha256.Sum256([]byte(manifest)), server.URL+"/download/manifest")
@@ -85,7 +86,7 @@ func TestFetchAppReleaseDownloads(t *testing.T) {
 	}
 	release.manifest = releaseManifest{}
 	checkAndroid()
-	release.Assets[0].DownloadURL = "http://example.org/onecha.apk"
+	release.Assets[0].DownloadURL = "http://example.org/oneach.apk"
 	if _, err := release.androidCommand(); err == nil {
 		t.Fatal("accepted an insecure APK URL")
 	}
@@ -132,5 +133,57 @@ func TestFetchAppRelease(t *testing.T) {
 		if _, err := fetchAppRelease(t.Context(), server.Client(), server.URL+path, "1.2.3"); err == nil {
 			t.Errorf("accepted invalid release at %s", path)
 		}
+	}
+}
+
+func TestReleaseRepositoryRename(t *testing.T) {
+	original := releaseRepo
+	t.Cleanup(func() { releaseRepo = original })
+	for _, tc := range []struct {
+		from, to string
+		status   int
+	}{
+		{legacyRepo, oneachRepo, http.StatusBadGateway},
+		{oneachRepo, legacyRepo, http.StatusNotFound},
+	} {
+		t.Run(tc.from, func(t *testing.T) {
+			releaseRepo = tc.from
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch repo := r.URL.Query().Get("repo"); repo {
+				case tc.from:
+					w.WriteHeader(tc.status)
+				case tc.to:
+					fmt.Fprintf(w, `{"repo":%q,"tag":"v1.2.10","latestVersion":"1.2.10"}`, repo)
+				default:
+					t.Errorf("unexpected repository %q", repo)
+				}
+			}))
+			defer server.Close()
+			r, err := fetchAppRelease(t.Context(), server.Client(), server.URL, "dev")
+			if err != nil || r == nil || r.pageURL() != "https://github.com/"+tc.to+"/releases/tag/v1.2.10" {
+				t.Fatalf("release = %+v, %v", r, err)
+			}
+		})
+	}
+}
+
+func TestLegacyReleaseAssets(t *testing.T) {
+	apk := updateAsset{Name: "onecha.apk", Size: 12, SHA256: strings.Repeat("a", 64)}
+	plist := updateAsset{Name: "onecha-ios.plist", Size: 10, SHA256: strings.Repeat("b", 64)}
+	r := appRelease{
+		Version:  "1.2.3",
+		manifest: releaseManifest{Version: "1.2.3", Android: apk, IOSOTA: true},
+		Assets:   []releaseAsset{{apk, "https://example.org/old.apk"}, {plist, "https://example.org/old.plist"}},
+	}
+	if _, err := r.androidCommand(); err != nil || !strings.Contains(r.iosURL(), "old.plist") {
+		t.Fatalf("legacy release rejected: %v, %s", err, r.iosURL())
+	}
+	// Never silently fall back to the old APK on a checksum mismatch.
+	apk.Name = "oneach.apk"
+	r.manifest.Android = apk
+	apk.SHA256 = strings.Repeat("c", 64)
+	r.Assets = append(r.Assets, releaseAsset{apk, "https://example.org/new.apk"})
+	if _, err := r.androidCommand(); err == nil {
+		t.Fatal("accepted a corrupted renamed APK")
 	}
 }

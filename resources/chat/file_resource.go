@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -305,7 +304,7 @@ func stageRootFile(root *os.Root, name, text string, original os.FileInfo) (stri
 	if original != nil {
 		mode = original.Mode().Perm()
 	}
-	tmp := filepath.Join(filepath.Dir(name), ".onecha-"+rand.Text())
+	tmp := filepath.Join(filepath.Dir(name), ".oneach-"+rand.Text())
 	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
 	if err != nil {
 		return "", err
@@ -379,18 +378,16 @@ func (r *toolRuntime) skills() map[string]skillSource {
 	}
 	return found
 }
-func (r *toolRuntime) readSkill(u *url.URL) (string, error) {
-	if strings.Trim(u.Path, "/") != "" || u.RawQuery != "" {
-		return "", fmt.Errorf("用法：skill://技能名")
-	}
-	src, ok := r.skills()[u.Host]
+
+func (r *toolRuntime) readSkill(name string) (string, error) {
+	src, ok := r.skills()[name]
 	if !ok {
-		return "", fmt.Errorf("未找到技能 %s", u.Host)
+		return "", fmt.Errorf("未找到技能 %s", name)
 	}
 	if src.root == "" {
 		return src.text, nil
 	}
-	f, err := os.OpenInRoot(src.root, filepath.Join(u.Host, "SKILL.md"))
+	f, err := os.OpenInRoot(src.root, filepath.Join(name, "SKILL.md"))
 	if err != nil {
 		return "", err
 	}

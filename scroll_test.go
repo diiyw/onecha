@@ -313,7 +313,8 @@ func TestPromptDragScroll(t *testing.T) {
 	h := newDragHarness(t)
 	h.click("settings-scrim")
 	w := h.world
-	ui.RegisterRuntimeFeature[ui.FullRuntime](w)
+	ui.RegisterRuntimeFeature[ui.AllWidgets](w)
+	ui.RegisterRuntimeFeature[ui.HTMLRenderer](w)
 	state, frame := h.touchFrames()
 	frame()
 	id, _ := htmlui.ControlByID(w, h.page, "prompt")

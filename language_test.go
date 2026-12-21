@@ -24,7 +24,7 @@ func TestInterfaceLanguage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	settingsPath := filepath.Join(configDir, "onecha", "settings.json")
+	settingsPath := filepath.Join(configDir, "oneach", "settings.json")
 	if err := os.MkdirAll(filepath.Dir(settingsPath), 0o755); err != nil {
 		t.Fatal(err)
 	}

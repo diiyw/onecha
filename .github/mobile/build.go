@@ -27,13 +27,16 @@ func main() {
 	options := editor.DefaultBuildOptions(root)
 	options.Platform = editor.BuildPlatform(flag.Arg(0))
 	options.Mode = editor.BuildModeRelease
-	options.AppName = "Onecha"
-	options.JavaPackage = "dev.onix.onecha"
+	options.AppName = "Oneach"
+	options.JavaPackage = "dev.onix.oneach"
 	options.Progress = func(p editor.BuildProgress) { fmt.Println(p.Message) }
 	switch options.Platform {
 	case editor.BuildPlatformAndroid:
 		options.AndroidSDK = os.Getenv("ANDROID_HOME")
-		options.AndroidNDK = os.Getenv("ONECHA_ANDROID_NDK")
+		options.AndroidNDK = os.Getenv("ONEACH_ANDROID_NDK")
+		if options.AndroidNDK == "" {
+			options.AndroidNDK = os.Getenv("ONECHA_ANDROID_NDK")
+		}
 		// Match the alignment used by the CMake bridge on 16 KB Android devices.
 		flags := os.Getenv("CGO_LDFLAGS") + " -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
 		if err := os.Setenv("CGO_LDFLAGS", strings.TrimSpace(flags)); err != nil {
@@ -76,7 +79,7 @@ func main() {
 	}
 }
 
-// Onix v0.8.0's iOS template needs its Metal surface functions and must
+// Onix v0.23.0's iOS template needs its Metal surface functions and must
 // exclude the macOS-only AppKit source when Go matches the darwin tag.
 func iosModuleFile(project string) (string, error) {
 	const module = "github.com/onix-engine/onix"
@@ -86,7 +89,7 @@ func iosModuleFile(project string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	temporary, err := os.MkdirTemp("", "onecha-ios-*")
+	temporary, err := os.MkdirTemp("", "oneach-ios-*")
 	if err != nil {
 		return "", err
 	}
@@ -128,24 +131,28 @@ func iosModuleFile(project string) (string, error) {
 }
 
 func patchIOSSurface(engine string) error {
-	file := filepath.Join(engine, "window", "mobile.go")
-	contents, err := os.ReadFile(file)
+	const source = `//go:build ios && cgo
+
+package window
+
+import "github.com/onix-engine/onix/render"
+
+func SetMetalSurface(layer uintptr, width, height int) error {
+	if layer == 0 || width <= 0 || height <= 0 {
+		return nil
+	}
+	driver, err := render.NewMetalDriver(render.MetalSurface{
+		Layer: layer, Width: width, Height: height,
+	})
 	if err != nil {
 		return err
 	}
-	source := string(contents)
-	replacements := [][2]string{
-		{"func SetNativeSurface(surface uintptr", "func SetMetalSurface(surface uintptr"},
-		{"render.NewAndroidDriver(render.NativeSurface{\n\t\tKind:   render.NativeSurfaceAndroid,\n\t\tWindow: surface,",
-			"render.NewMetalDriver(render.MetalSurface{\n\t\tLayer:  surface,"},
-		{"\tcontext.nativeSurface = surface\n", ""},
-		{"func ClearNativeSurface()", "func ClearMetalSurface()"},
-	}
-	for _, replacement := range replacements {
-		if strings.Count(source, replacement[0]) != 1 {
-			return fmt.Errorf("unexpected mobile surface implementation in %s", file)
-		}
-		source = strings.Replace(source, replacement[0], replacement[1], 1)
-	}
-	return os.WriteFile(file, []byte(source), 0o644)
+	return attachNativeSurface(layer, width, height, driver)
+}
+
+func ClearMetalSurface() {
+	ClearNativeSurface()
+}
+`
+	return os.WriteFile(filepath.Join(engine, "window", "surface_ios.go"), []byte(source), 0o644)
 }

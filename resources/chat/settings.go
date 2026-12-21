@@ -93,7 +93,24 @@ func newStore() *store {
 	if err != nil {
 		root = "."
 	}
-	return &store{path: filepath.Join(root, "onecha", "settings.json")}
+	return &store{path: settingsPath(root)}
+}
+
+func settingsPath(root string) string {
+	return filepath.Join(appDirectory(root, "oneach", "onecha"), "settings.json")
+}
+
+// Keep history, secrets and installed skills together in the existing directory.
+// When both names exist, never merge or overwrite either directory.
+func appDirectory(root, name, legacyName string) string {
+	dir := filepath.Join(root, name)
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		legacy := filepath.Join(root, legacyName)
+		if info, err := os.Stat(legacy); err == nil && info.IsDir() {
+			return legacy
+		}
+	}
+	return dir
 }
 
 func defaultProvider(protocol providerProtocol) ProviderConfig {

@@ -10,15 +10,13 @@ if (onixPropertiesFile.exists()) {
 
 def onixCompileSdk = (onixProperties.getProperty("onix.android.compileSdk") ?: "__ANDROID_COMPILE_SDK__") as Integer
 def onixTargetSdk = (onixProperties.getProperty("onix.android.targetSdk") ?: "__ANDROID_TARGET_SDK__") as Integer
-def onixBuildToolsVersion = onixProperties.getProperty("onix.android.buildToolsVersion") ?: "__ANDROID_BUILD_TOOLS__"
 def onixCMakeVersion = onixProperties.getProperty("onix.android.cmakeVersion") ?: "__ANDROID_CMAKE_VERSION__"
 def onixNdkVersion = onixProperties.getProperty("onix.android.ndkVersion")
 def onixNdkPath = onixProperties.getProperty("onix.android.ndkPath")
 
 android {
     namespace "__JAVA_PACKAGE__"
-    compileSdk onixCompileSdk
-    buildToolsVersion onixBuildToolsVersion
+    compileSdk Math.max(onixCompileSdk, 37)
     if (onixNdkVersion != null && !onixNdkVersion.isBlank()) {
         ndkVersion onixNdkVersion
     }
@@ -27,14 +25,15 @@ android {
     }
 
     defaultConfig {
-        applicationId "__JAVA_PACKAGE__"
+        // Keep the installed identity for in-place updates, independent of the Java namespace.
+        applicationId = System.getenv("ANDROID_APPLICATION_ID") ?: "dev.onix.onecha"
         minSdk __ANDROID_MIN_SDK__
         targetSdk onixTargetSdk
-        versionCode = (System.getenv("ONECHA_VERSION_CODE") ?: "1").toInteger()
-        versionName = System.getenv("ONECHA_VERSION") ?: "0.0.0"
+        versionCode = (System.getenv("ONEACH_VERSION_CODE") ?: System.getenv("ONECHA_VERSION_CODE") ?: "1").toInteger()
+        versionName = System.getenv("ONEACH_VERSION") ?: System.getenv("ONECHA_VERSION") ?: "0.0.0"
 
         ndk {
-            abiFilters(providers.gradleProperty("onechaAbi").getOrElse("arm64-v8a"))
+            abiFilters(providers.gradleProperty("oneachAbi").orElse(providers.gradleProperty("onechaAbi")).getOrElse("arm64-v8a"))
         }
 
         externalNativeBuild {
@@ -74,5 +73,5 @@ android {
 }
 
 dependencies {
-    implementation "androidx.core:core:1.13.1"
+    implementation "androidx.core:core:1.20.0"
 }

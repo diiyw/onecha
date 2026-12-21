@@ -276,7 +276,7 @@ func TestHistoryKeepsBackgroundReplyAndRestoresConversation(t *testing.T) {
 	close(release)
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		data, err := os.ReadFile(filepath.Join(configDir, "onecha", "history", id+".jsonl"))
+		data, err := os.ReadFile(filepath.Join(configDir, "oneach", "history", id+".jsonl"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -421,7 +421,7 @@ func TestHistoryKeepsBackgroundReplyAndRestoresConversation(t *testing.T) {
 	if h.hidden(deleteID) {
 		t.Fatal("swiping left should reveal delete after restart")
 	}
-	path := filepath.Join(configDir, "onecha", "history", id+".jsonl")
+	path := filepath.Join(configDir, "oneach", "history", id+".jsonl")
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("chat was removed before tapping delete: %v", err)
 	}
@@ -448,7 +448,7 @@ func TestComposerSendsCommandTextAndRunsModelToolCall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	skill := filepath.Join(dir, "onecha", "skills", "demo")
+	skill := filepath.Join(dir, "oneach", "skills", "demo")
 	if err := os.MkdirAll(skill, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -551,7 +551,7 @@ func TestComposerSendsCommandTextAndRunsModelToolCall(t *testing.T) {
 		fmt.Fprint(w, "\ndata: [DONE]\n\n")
 	}))
 	t.Cleanup(server.Close)
-	appDir := filepath.Join(dir, "onecha")
+	appDir := filepath.Join(dir, "oneach")
 	settings := fmt.Sprintf(`{"channels":[{"id":"test","protocol":"openai","baseUrl":%q,"model":"local","enabled":true}]}`, server.URL)
 	if err := os.WriteFile(filepath.Join(appDir, "settings.json"), []byte(settings), 0600); err != nil {
 		t.Fatal(err)

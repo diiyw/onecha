@@ -2,7 +2,7 @@
 package main
 
 import (
-	mod0 "github.com/diiyw/onecha/resources/chat"
+	mod0 "github.com/diiyw/oneach/resources/chat"
 	onix "github.com/onix-engine/onix"
 	graphics "github.com/onix-engine/onix/graphics"
 	graphicspng "github.com/onix-engine/onix/graphics/codec/png"
@@ -15,9 +15,7 @@ import (
 func OnixRegistry() (module.Registry, error) {
 	r := module.Registry{}
 	if err := r.RegisterMod("resources/chat", func() mod0.Mod { return mod0.Mod{} }, module.Lifecycle[mod0.Mod]{
-		Install: func(c *module.Context, m *mod0.Mod) error {
-			return m.Install(c)
-		},
+		Install:     func(c *module.Context, m *mod0.Mod) error { return m.Install(c) },
 		Update:      func(c *module.Context, m *mod0.Mod, tick module.Tick) error { return m.Update(c, tick) },
 		FrameUpdate: func(c *module.Context, m *mod0.Mod, tick module.Tick) error { return m.FrameUpdate(c, tick) },
 		OnMessage:   func(c *module.Context, m *mod0.Mod, message module.Message) error { return m.OnMessage(c, message) },
@@ -26,9 +24,6 @@ func OnixRegistry() (module.Registry, error) {
 		return r, err
 	}
 	if err := r.RegisterScene("main.json", func() Main { return Main{} }, module.Lifecycle[Main]{
-		Install: func(c *module.Context, m *Main) error {
-			return nil
-		},
 		OnMessage: func(c *module.Context, m *Main, message module.Message) error { return m.OnMessage(c, message) },
 	}); err != nil {
 		return r, err
@@ -57,7 +52,16 @@ func OnixInstallSystems(app *onix.App) error {
 
 type OnixContentProfile = module.WithContent[module.WithContent[module.Render2D, module.LayoutContent], module.HTMLContent]
 
-type OnixImageDecoder = graphics.ImageDecoderSet[graphics.NoImageDecoder, graphics.NoImageDecoder, graphicspng.Decoder, graphics.NoImageDecoder, graphics.NoImageDecoder]
+type OnixImageDecoder struct{}
+
+func (OnixImageDecoder) DecodeImage(data []byte, name string, options graphics.TextureOptions) (*graphics.Texture, error) {
+	extension := graphics.ImageExtension(name)
+	switch extension {
+	case graphicspng.Extension:
+		return graphicspng.Decode(data, options)
+	}
+	return nil, graphics.UnsupportedImageFormat(extension)
+}
 
 func OnixModuleOptions(source iofs.FS) module.Options {
 	return module.Options{Source: source, Resources: project.ImageFeature[OnixImageDecoder]{}}

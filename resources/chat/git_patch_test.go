@@ -113,7 +113,7 @@ rename to "\346\226\207\344\273\266.md"
 				}
 				return nil
 			}}
-			got, err := r.use(t.Context(), patchURI(tc.diff), nil)
+			got, err := r.use(t.Context(), patchRequest(tc.diff))
 			const want = "已保存 change\n已保存 created 1\n已删除 empty\n已删除 gone\n已移动至 new file 2\n已移动至 文件.md"
 			if err != nil || got != want || approvals != 1 {
 				t.Fatalf("bundle = %q, %v, approvals = %d", got, err, approvals)
@@ -144,7 +144,7 @@ func TestFSGitPatchRejectedAsUnit(t *testing.T) {
 		strings.Replace(renamePatch("b", "d"), "rename to d", "rename to e", 1),
 		gitHeader("../outside") + "new file mode 100644\n",
 	} {
-		if _, err := r.use(t.Context(), patchURI(start+last), nil); err == nil {
+		if _, err := r.use(t.Context(), patchRequest(start+last)); err == nil {
 			t.Errorf("accepted %q", last)
 		}
 		checkPatchFiles(t, dir, files)
@@ -154,7 +154,7 @@ func TestFSGitPatchRejectedAsUnit(t *testing.T) {
 		writePatchFiles(t, dir, map[string]string{"b": files["b"]})
 		return nil
 	}
-	if _, err := r.use(t.Context(), patchURI(start+renamePatch("b", "d")), nil); err == nil {
+	if _, err := r.use(t.Context(), patchRequest(start+renamePatch("b", "d"))); err == nil {
 		t.Fatal("stale rename succeeded")
 	}
 	checkPatchFiles(t, dir, files)

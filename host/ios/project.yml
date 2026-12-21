@@ -1,19 +1,19 @@
-name: Onecha
+name: Oneach
 options:
   deploymentTarget:
     iOS: "15.0"
 schemes:
-  Onecha:
+  Oneach:
     build:
       targets:
-        Onecha: all
+        Oneach: all
 targets:
-  Onecha:
+  Oneach:
     type: application
     platform: iOS
     sources:
-      - OnechaApp.swift
-      - OnechaHost.swift
+      - OneachApp.swift
+      - OneachHost.swift
       - OnixMetalView.swift
       - Assets.xcassets
     info:
@@ -22,13 +22,13 @@ targets:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
     configFiles:
-      Debug: OnechaHost.xcconfig
-      Release: OnechaHost.xcconfig
+      Debug: OneachHost.xcconfig
+      Release: OneachHost.xcconfig
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.onix.onecha
+        PRODUCT_BUNDLE_IDENTIFIER: dev.onix.oneach
         SWIFT_VERSION: "5.0"
-        SWIFT_OBJC_BRIDGING_HEADER: OnechaHost-Bridging-Header.h
+        SWIFT_OBJC_BRIDGING_HEADER: OneachHost-Bridging-Header.h
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

@@ -27,28 +27,28 @@ static char *onix_host_string(JNIEnv *env, jstring value) {
 }
 
 JNIEXPORT jlong JNICALL
-__JNI_PACKAGE_PREFIX__OnechaNative_nativeHostCommand(JNIEnv *env, jclass clazz) {
+__JNI_PACKAGE_PREFIX__OneachNative_nativeHostCommand(JNIEnv *env, jclass clazz) {
 	(void)env;
 	(void)clazz;
 	return (jlong)OnixHostCommand();
 }
 
 JNIEXPORT jint JNICALL
-__JNI_PACKAGE_PREFIX__OnechaNative_textEditFlags(JNIEnv *env, jclass clazz) {
+__JNI_PACKAGE_PREFIX__OneachNative_textEditFlags(JNIEnv *env, jclass clazz) {
 	(void)env;
 	(void)clazz;
 	return (jint)OnixHostTextEditFlags();
 }
 
 JNIEXPORT void JNICALL
-__JNI_PACKAGE_PREFIX__OnechaNative_setWindowInsets(JNIEnv *env, jclass clazz, jfloat top, jfloat keyboard) {
+__JNI_PACKAGE_PREFIX__OneachNative_setWindowInsets(JNIEnv *env, jclass clazz, jfloat top, jfloat keyboard) {
 	(void)env;
 	(void)clazz;
 	OnixHostSetWindowInsets(top, keyboard);
 }
 
 JNIEXPORT jboolean JNICALL
-__JNI_PACKAGE_PREFIX__OnechaNative_imageTouch(JNIEnv *env, jclass clazz, jboolean start, jint count,
+__JNI_PACKAGE_PREFIX__OneachNative_imageTouch(JNIEnv *env, jclass clazz, jboolean start, jint count,
                                             jfloat x, jfloat y, jfloat x2, jfloat y2) {
 	(void)env;
 	(void)clazz;
@@ -56,14 +56,14 @@ __JNI_PACKAGE_PREFIX__OnechaNative_imageTouch(JNIEnv *env, jclass clazz, jboolea
 }
 
 JNIEXPORT jboolean JNICALL
-__JNI_PACKAGE_PREFIX__OnechaNative_isLightTheme(JNIEnv *env, jclass clazz) {
+__JNI_PACKAGE_PREFIX__OneachNative_isLightTheme(JNIEnv *env, jclass clazz) {
 	(void)env;
 	(void)clazz;
 	return OnixHostLightTheme() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
-__JNI_PACKAGE_PREFIX__OnechaNative_setTimeZone(JNIEnv *env, jclass clazz, jstring identifier, jint offsetSeconds) {
+__JNI_PACKAGE_PREFIX__OneachNative_setTimeZone(JNIEnv *env, jclass clazz, jstring identifier, jint offsetSeconds) {
 	(void)clazz;
 	char *name = onix_host_string(env, identifier);
 	OnixHostSetTimeZone(name, offsetSeconds);
@@ -71,7 +71,7 @@ __JNI_PACKAGE_PREFIX__OnechaNative_setTimeZone(JNIEnv *env, jclass clazz, jstrin
 }
 
 JNIEXPORT jstring JNICALL
-__JNI_PACKAGE_PREFIX__OnechaNative_textEditValue(JNIEnv *env, jclass clazz) {
+__JNI_PACKAGE_PREFIX__OneachNative_textEditValue(JNIEnv *env, jclass clazz) {
 	(void)clazz;
 	const int length = OnixHostTextEditValue(NULL, 0);
 	if (length <= 0) {
@@ -88,7 +88,7 @@ __JNI_PACKAGE_PREFIX__OnechaNative_textEditValue(JNIEnv *env, jclass clazz) {
 }
 
 JNIEXPORT jstring JNICALL
-__JNI_PACKAGE_PREFIX__OnechaNative_nativeHostCommandText(JNIEnv *env, jclass clazz) {
+__JNI_PACKAGE_PREFIX__OneachNative_nativeHostCommandText(JNIEnv *env, jclass clazz) {
 	(void)clazz;
 	int length = OnixHostCommandText(NULL, 0);
 	if (length <= 0) {
@@ -106,7 +106,7 @@ __JNI_PACKAGE_PREFIX__OnechaNative_nativeHostCommandText(JNIEnv *env, jclass cla
 }
 
 JNIEXPORT void JNICALL
-__JNI_PACKAGE_PREFIX__OnechaNative_nativeHostComplete(JNIEnv *env, jclass clazz, jlong sequence, jint status, jstring text, jbyteArray data, jint length) {
+__JNI_PACKAGE_PREFIX__OneachNative_nativeHostComplete(JNIEnv *env, jclass clazz, jlong sequence, jint status, jstring text, jbyteArray data, jint length) {
 	(void)clazz;
 	char *message = onix_host_string(env, text);
 	char *bytes = NULL;

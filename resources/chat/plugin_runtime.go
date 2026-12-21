@@ -82,7 +82,7 @@ func (r *toolRuntime) registerPlugin(p *Plugin) error {
 		if _, ok := tools[alias]; ok {
 			return appError("error.pluginDuplicateTool", key)
 		}
-		description := resourceURL("plugin", p.ID, t.Name)
+		description := useExample("plugin", p.ID, t.Name)
 		if t.Command != "" {
 			description = t.Command
 		}
@@ -107,10 +107,10 @@ func invokePlugin(ctx context.Context, t tool, roots []string, args json.RawMess
 
 // Desktop builds launch the same executable in worker mode. Only JSON crosses
 // the process boundary. The mobile host runs explicitly trusted packages in a VM.
-const pluginWorkerArg = "--onecha-plugin-worker"
+const pluginWorkerArg = "--oneach-plugin-worker"
 
 func init() {
-	if len(os.Args) != 2 || os.Args[1] != pluginWorkerArg {
+	if len(os.Args) != 2 || (os.Args[1] != pluginWorkerArg && os.Args[1] != "--onecha-plugin-worker") {
 		return
 	}
 	var job pluginJob
@@ -204,11 +204,11 @@ func evaluatePlugin(ctx context.Context, job pluginJob) (string, error) {
 	eval := func(name, source string) (ekuma.Value, error) {
 		program, err := vm.ParseScript(ctx, name, source)
 		if err != nil {
-			return ekuma.Undefined, err
+			return ekuma.Undefined(), err
 		}
 		return program.Evaluate(ctx)
 	}
-	dispatch, err := eval("onecha-api.js", pluginAPI)
+	dispatch, err := eval("oneach-api.js", pluginAPI)
 	if err != nil {
 		return "", err
 	}

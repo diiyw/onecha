@@ -15,14 +15,14 @@ if [[ "${abi%$'\r'}" != x86_64 ]]; then
 fi
 
 mkdir -p dist
-output="$PWD/dist/onecha-x86_64.apk"
+output="$PWD/dist/oneach-x86_64.apk"
 work=$(mktemp -d "$PWD/dist/mumu.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 # Onix regenerates project files during packaging. Build a snapshot including local edits.
 python3 scripts/update_models.py --allow-stale
-rsync -a --exclude=/.git --exclude=/dist ./ "$work/onecha/"
-cd "$work/onecha"
+rsync -a --exclude=/.git --exclude=/dist ./ "$work/oneach/"
+cd "$work/oneach"
 
 # Onix v0.10.1 hardcodes ARM64 in its Android packager. Adapt a private copy.
 module=github.com/onix-engine/onix
@@ -35,14 +35,14 @@ sed -i '
     s/aarch64-linux-android/x86_64-linux-android/g
 ' "$work/onix/editor/build.go"
 go mod edit -replace "$module=$work/onix"
-export ORG_GRADLE_PROJECT_onechaAbi=x86_64
+export ORG_GRADLE_PROJECT_oneachAbi=x86_64
 go run -mod=mod ./.github/mobile -models-ready android
 
 unsigned=dist/android/app/build/outputs/apk/release/app-release-unsigned.apk
 "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
     --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey \
     --ks-pass pass:android --key-pass pass:android --v4-signing-enabled false \
-    --out "$work/onecha-x86_64.apk" "$unsigned"
-mv "$work/onecha-x86_64.apk" "$output"
+    --out "$work/oneach-x86_64.apk" "$unsigned"
+mv "$work/oneach-x86_64.apk" "$output"
 echo "Installing $output on $serial"
 "$adb" -s "$serial" install -r --abi x86_64 "$output"

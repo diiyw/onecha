@@ -1,8 +1,16 @@
 # 移动端构建和更新
 
-在 GitHub Actions 手动运行 [Build and release mobile apps](../.github/workflows/mobile-release.yml)，填入版本号，例如 `v0.1.0`。运行结果的 `onecha-v0.1.0` artifact 包含完整 APK、完整 IPA 和 `update.json`，启用 iOS 无线分发时还包含 `onecha-ios.plist`。手动构建使用所选分支或标签的代码。
+在 GitHub Actions 手动运行 [Build and release mobile apps](../.github/workflows/mobile-release.yml)，填入版本号，例如 `v0.1.0`。运行结果的 `oneach-v0.1.0` artifact 包含`oneach.apk`、完整 IPA 和 `oneach-update.json`，启用 iOS 无线分发时还包含 `oneach-ios.plist`。手动构建使用所选分支或标签的代码。
 
 发布正式版时，在含有工作流的提交上创建并推送 `vMAJOR.MINOR.PATCH` 标签。版本号应高于当前 Release，主版本最多 4 位，次版本和补丁版本各最多 2 位。工作流在所有产物就绪后发布到 GitHub Releases。每个版本只提供完整安装包。
+
+## 改名兼容
+
+Go 模块和 Android 代码命名空间已改为 `github.com/diiyw/oneach` 和 `dev.onix.oneach`。GitHub 远程仓库仍为 `diiyw/onecha`，移动端构建会写入实际仓库名。新版更新客户端仅在该官方仓库返回 404 或 502 时尝试另一个名称。校验失败时会停止更新。
+
+为了覆盖安装，Android 的 `applicationId` 和 iOS 打包脚本的默认 Bundle ID 仍为 `dev.onix.onecha`。已使用自定义标识的版本需继续使用原标识与签名。独立安装可设置 `ANDROID_APPLICATION_ID=dev.onix.oneach` 或 `IOS_BUNDLE_ID=dev.onix.oneach`，独立安装无法读取旧应用的私有数据。新版优先读取新名称下的凭据，找不到时读取旧凭据。
+
+构建脚本优先使用 `ONEACH_*` 环境变量和 `oneachAbi`，仍接受原来的 `ONECHA_*` 和 `onechaAbi`。发布脚本会为旧客户端额外生成 `update.json`、`onecha.apk`、对应的旧名 IPA 和可选的 `onecha-ios.plist`。新旧同类型安装包内容相同，两份清单各自记录对应的文件名、大小和哈希值。
 
 ## 模型目录
 
@@ -33,15 +41,15 @@ Release 构建使用 R8 移除未使用的代码和资源。当前原生桥接�
 
 ## iOS 签名和分发
 
-在 Actions Secrets 中设置 `IOS_P12_BASE64`、`IOS_P12_PASSWORD` 和 `IOS_PROFILE_BASE64`，分别对应证书及私钥的 P12 文件（Base64）、P12 密码和描述文件（Base64）。在 Actions Variables 中设置与描述文件匹配的 `IOS_BUNDLE_ID`，默认值为 `dev.onix.onecha`。配置签名后产出 `onecha.ipa`，默认构建产出 `onecha-unsigned.ipa`，可用于后续签名。
+在 Actions Secrets 中设置 `IOS_P12_BASE64`、`IOS_P12_PASSWORD` 和 `IOS_PROFILE_BASE64`，分别对应证书及私钥的 P12 文件（Base64）、P12 密码和描述文件（Base64）。在 Actions Variables 中设置与描述文件匹配的 `IOS_BUNDLE_ID`，打包脚本的默认值为 `dev.onix.onecha`。配置签名后产出 `oneach.ipa`，默认构建产出 `oneach-unsigned.ipa`，可用于后续签名。
 
 - 企业分发或 Ad Hoc 分发可设置 `IOS_OTA_ENABLED=true`，让工作流同时生成安装清单。设备需要满足描述文件和 Apple 分发条件。[Apple 无线分发文档](https://support.apple.com/guide/deployment/distribute-proprietary-in-house-apps-depce7cefc4d/web)
 - 如果通过 App Store 或 TestFlight 分发，设置 `IOS_UPDATE_URL` 为对应的 HTTPS 链接。应用优先打开该链接，提交 App Store Connect 仍通过现有分发流程完成。
 
 ## 应用内更新
 
-在 Onecha 进入 **设置 → 关于 → 检查更新**。应用向 [OhMyUpdater](https://omu.diiyw.com/api/update?repo=diiyw%2Fonecha) 发送仓库名 `repo`，正式版还会发送当前版本号 `current`。发现新版本后，应用使用接口返回的 `assets[].downloadUrl` 下载 `update.json` 和更新文件。清单包含完整 APK 和 IPA 的文件名、大小、SHA-256 校验值及 iOS 分发配置。
+在 Oneach 进入 **设置 → 关于 → 检查更新**。应用向 [OhMyUpdater](https://omu.diiyw.com/api/update?repo=diiyw%2Fonecha) 发送仓库名 `repo`，正式版还会发送当前版本号 `current`。发现新版本后，应用使用接口返回的 `assets[].downloadUrl` 下载 `oneach-update.json` 和更新文件，旧版发布则读取 `update.json`。清单包含完整 APK 和 IPA 的文件名、大小、SHA-256 校验值及 iOS 分发配置。
 
 Android 直接下载完整 APK，校验文件大小、SHA-256、包名和版本后，由 Android 系统确认安装。
 
-iOS 通过配置的 App Store、TestFlight 或无线分发入口更新。无线分发使用接口返回的 `onecha-ios.plist` 地址，清单中的完整 IPA 也通过 OhMyUpdater 下载。未配置 iOS 分发入口时，「关于」页提供 GitHub Release 链接。
+iOS 通过配置的 App Store、TestFlight 或无线分发入口更新。无线分发使用接口返回的 `oneach-ios.plist` 地址，清单中的完整 IPA 也通过 OhMyUpdater 下载。未配置 iOS 分发入口时，「关于」页提供 GitHub Release 链接。

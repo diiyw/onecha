@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/diiyw/onecha/resources/chat/host"
-	"github.com/go-gl/mathgl/mgl32"
+	"github.com/diiyw/oneach/resources/chat/host"
+	"github.com/onix-engine/onix/mgl32"
 	htmlui "github.com/onix-engine/onix/ui/html"
 	"golang.org/x/image/bmp"
 	"golang.org/x/image/tiff"

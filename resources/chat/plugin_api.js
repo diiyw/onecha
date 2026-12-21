@@ -14,7 +14,7 @@
     definitions.push({name, path, description: def.description || '', inputSchema: def.inputSchema || {type: 'object'}})
   }
 
-  globalThis.onecha = Object.freeze({
+  globalThis.oneach = Object.freeze({
     registerTool: def => register(def, false),
     registerCommand: def => register(def, true),
     file: {
@@ -24,6 +24,8 @@
     http: (url, options = {}) => hostCall('http', url, JSON.stringify(options)),
     shell: command => hostCall('shell', command, '')
   })
+
+  globalThis.onecha = globalThis.oneach // Existing plugins use the original global.
 
   return async (name, command, args) => {
     if (!name) return JSON.stringify(definitions)

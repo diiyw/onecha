@@ -65,7 +65,7 @@ final class OnixMetalView: UIView, UITextViewDelegate {
             textView.addInteraction(menu)
             textEditInteraction = menu
         }
-        OnechaHost.shared.attach(self)
+        OneachHost.shared.attach(self)
     }
 
     override func layoutSubviews() {
@@ -104,7 +104,7 @@ final class OnixMetalView: UIView, UITextViewDelegate {
         }
         OnixUpdate()
         syncTextInput()
-        OnechaHost.shared.sync()
+        OneachHost.shared.sync()
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {

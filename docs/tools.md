@@ -1,15 +1,21 @@
-# Onecha 模型工具
+# Oneach 模型工具
 
-在聊天中直接描述需求，例如「请解释 main.go 的前十行」。Onecha 将消息和可用工具的 JSON Schema 发给模型。模型可以调用 `use` 读取文件，收到内容后继续回答。输入框中的 `list`、`shell ...` 等文字也作为普通消息发送。
+在聊天中直接描述需求，例如「请解释 main.go 的前十行」。Oneach 将消息和可用工具的 JSON Schema 发给模型。模型可以调用 `use` 读取文件，收到内容后继续回答。输入框中的 `list`、`shell ...` 等文字也作为普通消息发送。
 
 | 模型选择的工具 | 调用参数示例 |
 | --- | --- |
 | `list` 列出工具、插件和技能 | `{}` |
 | `list` 刷新本轮的 MCP 工具列表 | `{"refresh":true}` |
-| `use` 调用 MCP 或插件 | `{"uri":"mcp://inventory/lookup?id=1"}` 或 `{"uri":"plugin://example/lookup?id=1"}` |
-| `use` 加载技能 | `{"uri":"skill://review"}` |
-| `use` 请求网页或接口 | `{"uri":"https://example.com/"}` 或 `{"uri":"https://example.com/api","method":"POST","headers":{"Content-Type":"application/json"},"body":"{\"id\":1}"}` |
+| `use` 调用 MCP | `{"schema":"mcp","host":"127.0.0.1:8080/mcp","method":"lookup","payload":{"id":1}}` |
+| `use` 调用插件 | `{"schema":"plugin","host":"example","method":"lookup","payload":{"id":1}}` |
+| `use` 加载技能 | `{"schema":"skill","host":"review"}` |
+| `use` 请求网页 | `{"schema":"https","host":"example.com/search","method":"get","payload":{"q":"C++"}}` |
+| `use` 提交数据 | `{"schema":"https","host":"example.com/api","method":"post","headers":{"Content-Type":"application/json"},"payload":{"id":1}}` |
 | `shell` 运行本机命令 | `{"command":"ps aux | grep linux"}` |
+
+`use` 用 `schema` 指定协议，`host` 指定完整目标（包含路径，省略协议前缀），`method` 指定操作，`payload` 传入参数对象或字符串。只有文件补丁可以省略 `host`。技能只需 `schema` 和 `host`。旧版 `uri` 调用仍可执行，请勿与新格式混用。
+
+HTTP 和 HTTPS 支持 `headers`，方法名不区分大小写。默认 GET，将 `payload` 对象编码为查询参数并保留地址中原有的查询参数。值可以是字符串、数字、布尔值或这些类型的数组，数组会生成同名参数。字符串形式的 GET 参数按查询串解析，例如 `"q=C%2B%2B"`。POST 将对象作为 JSON 发送，字符串直接作为请求体，默认内容类型为 `application/json`。
 
 ## 用 `use` 操作文件
 
@@ -17,15 +23,15 @@
 
 | 操作 | `use` 参数 |
 | --- | --- |
-| 查看文件信息 | `{"uri":"fs://stat?file=notes.txt"}` |
-| 读取整个文件 | `{"uri":"fs://read?file=notes.txt"}` |
-| 读取指定行 | `{"uri":"fs://read?file=notes.txt&lines=1,2"}` |
-| 搜索内容 | `{"uri":"fs://grep?file=notes.txt&keyword=draft"}` |
-| 提交补丁（示例新建空文件） | `{"uri":"fs://patch?diff=diff%20--git%20a/empty.txt%20b/empty.txt%0Anew%20file%20mode%20100644%0A"}` |
+| 查看文件信息 | `{"schema":"fs","host":"notes.txt","method":"stat"}` |
+| 读取整个文件 | `{"schema":"fs","host":"notes.txt","method":"read"}` |
+| 读取指定行 | `{"schema":"fs","host":"notes.txt","method":"read","payload":{"lines":"1,2"}}` |
+| 搜索内容 | `{"schema":"fs","host":"notes.txt","method":"grep","payload":{"keyword":"draft"}}` |
+| 提交补丁（示例新建空文件） | `{"schema":"fs","method":"patch","payload":"diff --git a/empty.txt b/empty.txt\nnew file mode 100644\n"}` |
 
 ### 一次提交多个文件
 
-`fs://patch?diff=…` 只接收一个 `diff` 参数，路径来自补丁。可使用 `git diff` 输出或 `git format-patch -1 --stdout` 生成的单封纯文本补丁。下面的示例将 `notes.txt` 第二行改为 `done`，新建 `summary.txt`，把 `draft.txt` 重命名为 `archive.txt`，并删除只有一行的 `obsolete.txt`。
+`patch` 的文件路径来自补丁，省略 `host`，将完整补丁原文作为 `payload` 字符串传入。可使用 `git diff` 输出或 `git format-patch -1 --stdout` 生成的单封纯文本补丁。下面的示例将 `notes.txt` 第二行改为 `done`，新建 `summary.txt`，把 `draft.txt` 重命名为 `archive.txt`，并删除只有一行的 `obsolete.txt`。
 
 ```diff
 diff --git a/notes.txt b/notes.txt
@@ -53,7 +59,7 @@ deleted file mode 100644
 -old
 ```
 
-将整段补丁作为一个 UTF-8 字符串进行 URL 编码。例如 JavaScript 用 `{uri: "fs://patch?diff=" + encodeURIComponent(diff)}`，Go 用 `"fs://patch?diff=" + url.QueryEscape(diff)`。手写时将 `+`、换行、空格、`&`、`#`、`%` 分别写成 `%2B`、`%0A`、`%20`、`%26`、`%23`、`%25`。
+文件路径、关键词和补丁都不需要 URL 编码。直接将 UTF-8 文本交给 JSON 序列化器，例如 JavaScript 用 `JSON.stringify({schema: "fs", method: "patch", payload: diff})`。手写 JSON 时将换行写成 `\n`，保留原文中的 `+`、空格、`&`、`#` 和 `%`。
 
 - 每个文件以 `diff --git a/旧路径 b/新路径` 开头。路径相对工作空间，父目录须已存在。不得使用绝对路径、`..` 或符号链接。同一条路径只能出现在一个文件段中。新建和重命名不能覆盖现有文件。
 - 新建时用 `--- /dev/null`，删除时用 `+++ /dev/null` 并删除全部原文。新建或删除空文件可只写 `diff --git` 及 `new file mode 100644` 或 `deleted file mode 100644`。重命名时 `rename from` 和 `rename to` 后的路径不带 `a/`、`b/` 前缀，可继续附上内容修改。
@@ -63,16 +69,18 @@ deleted file mode 100644
 
 ### 文件信息、读取与搜索
 
-`fs://stat` 可查询普通文件和目录。返回的 JSON 对象包含请求路径 `file`、名称 `name`、类型 `type`、UTC 修改时间 `modifiedAt` 和权限 `mode`。
+`stat` 可查询普通文件和目录。返回的 JSON 对象包含请求路径 `file`、名称 `name`、类型 `type`、UTC 修改时间 `modifiedAt` 和权限 `mode`。
 
-- `fs://stat?file=notes.txt` 返回 `type: "file"`，另含字节数 `size` 和总行数 `totalLines`。上例中的笔记在修改后有 11 个字节、2 行。
-- `fs://stat?file=.` 查询工作空间根目录，`fs://stat?file=docs` 查询子目录。目录返回 `type: "directory"`，不统计大小或行数，也不列出目录内容。`read` 和 `grep` 仍只支持普通文件。
+- 对 `notes.txt` 调用 `stat` 返回 `type: "file"`，另含字节数 `size` 和总行数 `totalLines`。上例中的笔记在修改后有 11 个字节、2 行。
+- 调用 `stat` 时，`host` 填 `.` 查询工作空间根目录，填 `docs` 查询子目录。目录返回 `type: "directory"`，不统计大小或行数，也不列出目录内容。`read` 和 `grep` 仍只支持普通文件。
 
 总行数按 LF 或 CRLF 统计，空文件为 0 行，末行没有换行符也计入总数。统计在后台按 64 KiB 分块扫描整个文件，可随时取消。扫描期间如检测到文件变化，会提示重试。
 
-`lines=100,200` 读取第 100 至 200 行，行号从 1 开始，包含两端。终点超过末行时读到文件结尾。`grep` 按非空关键词逐行做区分大小写的字面匹配，返回行号及原文，例如 `2: done`。文件读取、搜索结果和 HTTP 响应单次最多返回 1 MiB，较大的文件可按行分段读取。
+`"payload":{"lines":"100,200"}` 读取第 100 至 200 行，行号从 1 开始，包含两端。终点超过末行时读到文件结尾。`grep` 按非空关键词逐行做区分大小写的字面匹配，返回行号及原文，例如 `2: done`。文件读取、搜索结果和 HTTP 响应单次最多返回 1 MiB，较大的文件可按行分段读取。
 
-在 Onecha 的 `settings.json` 中，`fileRoots` 和 `skillRoots` 都是目录路径数组。相对文件路径从第一个文件根目录解析。读取、搜索和查询信息也支持授权目录内的绝对路径，如 `fs://read?file=/work/project/main.go`。未配置时使用下方的默认工作空间。
+新安装使用系统配置目录下的 `oneach` 子目录。若只有旧版 `onecha` 目录，Oneach 会继续在原目录读写配置、历史记录、密钥和技能。两个目录都存在时优先使用 `oneach`，不会合并或删除旧数据。
+
+在 Oneach 的 `settings.json` 中，`fileRoots` 和 `skillRoots` 都是目录路径数组。相对文件路径从第一个文件根目录解析。读取、搜索和查询信息也支持授权目录内的绝对路径，如 `{"schema":"fs","host":"/work/project/main.go","method":"read"}`。未配置时使用下方的默认工作空间。
 
 ## 工作空间
 
@@ -80,29 +88,42 @@ deleted file mode 100644
 
 | 平台 | 默认位置 |
 | --- | --- |
-| 桌面 | 用户主目录下的 `Documents/Onecha`，点「文件管理器」可直接打开当前目录。 |
-| Android | 系统「文件」侧栏中的 Onecha。通过 Android 文档提供程序读写同一份文件，部分第三方管理器不显示此入口。 |
-| iOS | 「文件 → 我的 iPhone（或 iPad）→ Onecha → Workspace」。 |
+| 桌面 | 用户主目录下的 `Documents/Oneach`。若新目录不存在，继续使用已有的 `Documents/Onecha`。点「文件管理器」可直接打开当前目录。 |
+| Android | 系统「文件」侧栏中的 Oneach。通过 Android 文档提供程序读写同一份文件，部分第三方管理器不显示此入口。 |
+| iOS | 「文件 → 我的 iPhone（或 iPad）→ Oneach → Workspace」。 |
 
 已配置 `fileRoots` 时，管理页面使用第一个目录，工具仍可通过绝对路径访问其他已授权目录。移动端的系统入口只公开默认工作空间。旧文件留在原位置，设置、密钥和聊天记录不会自动移入共享目录。移动端卸载应用可能清除工作空间，重要文件请提前导出。
 
 - 点「导入」从设备选文件。点「新建文件」可以直接写文本，文件名以 `.md` 结尾即可预览 Markdown。移动端单次导入上限为 16 MiB。
-- 在聊天中，点模型回复里的工作空间文件链接即可预览，点左上角的返回箭头可回到原对话。模型通过 `fs://patch` 保存或移动文件后，工具结果和同一条回复中的文件路径也可以点击。
+- 在聊天中，点模型回复里的工作空间文件链接即可预览，点左上角的返回箭头可回到原对话。模型通过 `patch` 保存或移动文件后，工具结果和同一条回复中的文件路径也可以点击。
 - 点文件名查看 UTF-8 文本、Markdown 或 SVG、PNG、JPEG、GIF、WebP、BMP、TIFF 图片。文本和 SVG 源码上限为 1 MiB，位图上限为 32 MiB，图片最多 2400 万像素。动图显示首帧，多页 TIFF 显示第一页。
 - 图片初始按画布大小完整显示。双指捏合或张开可缩放，放大后单指拖动查看细节。双击可放大指定位置，再次双击或点下方的百分比恢复整图。桌面端可用滚轮缩放、鼠标拖动。缩放范围为整图的 1 至 16 倍，预览缩放不会改变原文件或导出尺寸。
-- 点文件右侧或预览页右上角的「…」弹出操作菜单，点菜单外或按返回键收起。菜单中可重命名、移动、另存为、导出或删除。移动时可填写相对路径，如 `docs/笔记.md`，目标目录须已存在。另存为会在工作空间内复制文件，点「选择导出位置」可保存到设备上的其他位置。Android 10 及以上还可点「保存到下载」，直接生成一份位于 `Download/Onecha` 的独立副本。删除需确认，文件夹必须为空。
+- 点文件右侧或预览页右上角的「…」弹出操作菜单，点菜单外或按返回键收起。菜单中可重命名、移动、另存为、导出或删除。移动时可填写相对路径，如 `docs/笔记.md`，目标目录须已存在。另存为会在工作空间内复制文件，点「选择导出位置」可保存到设备上的其他位置。Android 10 及以上还可点「保存到下载」，直接生成一份位于 `Download/Oneach` 的独立副本。删除需确认，文件夹必须为空。
 - Markdown 文件可从菜单直接选择「另存为 PDF」，也可打开预览后点「转 PDF」。确认文件名后，应用离线生成带中文字体的分页文档，默认保存在同一目录。表格按行输出，文内图片显示替代文字。预览页支持切换源码和预览。
 - SVG 文件可在预览页切换「源码」和「预览」，也可直接编辑源码。点「转 JPG」或在文件菜单选择「另存为 JPG」，确认文件名后按原图尺寸保存，透明区域填充为白色。预览和导出均使用内置的 Noto Sans SC 字体绘制 `<text>` 和 `<tspan>`。支持常见的字号、颜色、对齐和位置设置，不加载外部字体或图片。
 
 ## 技能与插件
 
-在设置文件所在目录创建 `skills/review/SKILL.md` 即可通过 `skill://review` 加载。技能内容作为工具结果进入本轮模型上下文。插件也可以随包提供技能。
+在设置文件所在目录创建 `skills/review/SKILL.md` 即可通过 `{"schema":"skill","host":"review"}` 加载。技能内容作为工具结果进入本轮模型上下文。插件也可以随包提供技能。
 
-在「设置 → 插件」中添加 MCP。Streamable HTTP 填服务端点，桌面 stdio 填 JSON 数组，如 `["my-mcp-server","--workspace","/work/project"]`。模型通过 `list({})` 可以查看服务器发布的工具及其输入类型。同一个查询参数在整数 Schema 下传递数字，在字符串 Schema 下保留前导零。
+在「设置 → 插件」中添加 MCP。Streamable HTTP 填服务端点，桌面 stdio 填 JSON 数组，如 `["my-mcp-server","--workspace","/work/project"]`。模型通过 `list({})` 可以查看服务器发布的工具及其输入类型。`host` 可填 `list` 中的服务名称，也可以填已配置 HTTP 服务的主机、端口和路径，例如端点为 `https://example.com/mcp` 时填 `example.com/mcp`。实际连接沿用配置中的完整端点。stdio 服务使用服务名称。
+
+MCP 和插件的 `method` 填工具名，`payload` 按工具声明的输入类型传 JSON 对象，例如 `{"id":1,"code":"001"}`。无参数时可以省略 `payload`。如果工具只声明一个字符串参数（如 `key`），可以将 `{"key":"xxx"}` 简写为 `"xxx"`。
+
+```json
+{
+  "schema": "mcp",
+  "host": "127.0.0.1:8080/mcp",
+  "method": "get",
+  "payload": "xxx"
+}
+```
 
 ## 编写插件
 
-将下列两个文件放在 ZIP 根目录，在「插件 → 添加 → 插件包」填写下载地址。Onecha 显示可执行包的权限，点击「信任并安装」后使用 Ekuma 加载入口脚本。
+新插件使用 `oneach`。旧插件中的 `onecha` 仍指向同一个 API 对象，原有工具、命令和权限设置继续生效。
+
+将下列两个文件放在 ZIP 根目录，在「插件 → 添加 → 插件包」填写下载地址。Oneach 显示可执行包的权限，点击「信任并安装」后使用 Ekuma 加载入口脚本。
 
 **manifest.json**
 
@@ -119,7 +140,7 @@ deleted file mode 100644
 **index.js**
 
 ```js
-onecha.registerTool({
+oneach.registerTool({
   name: "lookup",
   description: "返回输入的整数编号",
   inputSchema: {
@@ -130,7 +151,7 @@ onecha.registerTool({
   handler: ({id}) => ({id})
 })
 
-onecha.registerCommand({
+oneach.registerCommand({
   path: ["file", "save"],
   description: "替换指定文本文件的内容",
   inputSchema: {
@@ -139,12 +160,12 @@ onecha.registerCommand({
     required: ["path", "content"]
   },
   handler: ({path, content}) => {
-    onecha.file.write(path, content)
+    oneach.file.write(path, content)
     return "已保存"
   }
 })
 ```
 
-安装后，模型可以用 `use` 调用 `plugin://example/lookup?id=1`。扩展指令 `file save` 会注册为带独立名称和输入 Schema 的函数，模型按其声明传入 `{"path":"notes.txt","content":"新的内容"}`。插件注册与已有指令重名时，安装或启用会显示冲突。处理函数可以返回文本、JSON 值或 Promise。
+安装后，模型可以用 `use` 调用 `{"schema":"plugin","host":"example","method":"lookup","payload":{"id":1}}`。扩展指令 `file save` 会注册为带独立名称和输入 Schema 的函数，模型按其声明传入 `{"path":"notes.txt","content":"新的内容"}`。插件注册与已有指令重名时，安装或启用会显示冲突。处理函数可以返回文本、JSON 值或 Promise。
 
-插件可以声明 `filesystemRead`、`filesystemWrite`、`network`、`shell` 权限，对应 `onecha.file.read(path)`、`onecha.file.write(path, text)`、`onecha.http(url, {method, body})`、`onecha.shell(command)`。桌面插件在独立进程中执行，移动端信任的插件在应用内执行。工具审批设为「询问」时，模型通过 `fs://` 新建、修改、移动或删除文件，发起本机 Shell 或 HTTP 请求、调用声明写入、联网或 Shell 权限的插件，都需要在聊天框中确认。
+插件可以声明 `filesystemRead`、`filesystemWrite`、`network`、`shell` 权限，对应 `oneach.file.read(path)`、`oneach.file.write(path, text)`、`oneach.http(url, {method, body})`、`oneach.shell(command)`。桌面插件在独立进程中执行，移动端信任的插件在应用内执行。工具审批设为「询问」时，模型通过 `fs` 的 `patch` 操作新建、修改、移动或删除文件，发起本机 Shell 或 HTTP 请求、调用声明写入、联网或 Shell 权限的插件，都需要在聊天框中确认。

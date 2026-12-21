@@ -4,7 +4,7 @@ package main
 
 import "C"
 
-import "github.com/diiyw/onecha/resources/chat/host"
+import "github.com/diiyw/oneach/resources/chat/host"
 
 //export OnixHostImageTouch
 func OnixHostImageTouch(start, count C.int, x, y, x2, y2 C.float) C.int {

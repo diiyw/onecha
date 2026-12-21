@@ -12,7 +12,7 @@
         android:theme="@style/Theme.Onix">
         <provider
             android:name="__JAVA_PACKAGE__.WorkspaceProvider"
-            android:authorities="__JAVA_PACKAGE__.workspace"
+            android:authorities="${applicationId}.workspace"
             android:exported="true"
             android:grantUriPermissions="true"
             android:permission="android.permission.MANAGE_DOCUMENTS">
@@ -22,7 +22,7 @@
         </provider>
         <provider
             android:name="androidx.core.content.FileProvider"
-            android:authorities="__JAVA_PACKAGE__.updates"
+            android:authorities="${applicationId}.updates"
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data

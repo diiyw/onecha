@@ -21,12 +21,12 @@ import java.net.URL;
 import java.security.MessageDigest;
 import java.util.concurrent.ExecutorService;
 
-final class OnechaUpdater {
+final class OneachUpdater {
     static final int REQUEST_INSTALL_PERMISSION = 4108;
     private static final int MAX_BYTES = 512 * 1024 * 1024;
     private static final String APK_TYPE = "application/vnd.android.package-archive";
 
-    private OnechaUpdater() {}
+    private OneachUpdater() {}
 
     static boolean needsPermission(Activity activity) {
         return Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls();
@@ -48,7 +48,7 @@ final class OnechaUpdater {
                         Intent install = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, APK_TYPE);
                         install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                         activity.startActivity(install);
-                        OnechaNative.hostComplete(sequence, 0, "", null, 0);
+                        OneachNative.hostComplete(sequence, 0, "", null, 0);
                     } catch (RuntimeException error) {
                         fail(sequence, error);
                     }
@@ -60,7 +60,7 @@ final class OnechaUpdater {
     }
 
     private static void fail(long sequence, Exception error) {
-        OnechaNative.hostComplete(sequence, 1, error.toString(), null, 0);
+        OneachNative.hostComplete(sequence, 1, error.toString(), null, 0);
     }
 
     private static File prepare(Activity activity, JSONObject command) throws Exception {
@@ -70,7 +70,7 @@ final class OnechaUpdater {
         }
         JSONObject apk = command.getJSONObject("apk");
         String version = command.getString("version");
-        File target = new File(dir, "onecha-" + version + ".apk");
+        File target = new File(dir, "oneach-" + version + ".apk");
         File[] previousFiles = dir.listFiles();
         if (previousFiles != null) {
             for (File file : previousFiles) {
@@ -86,7 +86,7 @@ final class OnechaUpdater {
             PackageInfo current = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0);
             if (candidate == null || !current.packageName.equals(candidate.packageName)
                     || !version.equals(candidate.versionName) || versionCode(candidate) <= versionCode(current)) {
-                throw new IOException("APK does not contain a newer Onecha version");
+                throw new IOException("APK does not contain a newer Oneach version");
             }
             if (!staged.renameTo(target)) {
                 throw new IOException("Could not save the verified update");

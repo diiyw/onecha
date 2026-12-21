@@ -2,11 +2,11 @@ import Foundation
 import UIKit
 import UniformTypeIdentifiers
 
-/// OnechaHost polls commands queued by the Go runtime and answers them. Go
+/// OneachHost polls commands queued by the Go runtime and answers them. Go
 /// never calls into Swift, so every call here is a plain poll from the main
 /// thread, driven once per frame by OnixMetalView.
-final class OnechaHost: NSObject, UIDocumentPickerDelegate {
-	static let shared = OnechaHost()
+final class OneachHost: NSObject, UIDocumentPickerDelegate {
+	static let shared = OneachHost()
 
 	private static let kindPickImage: UInt64 = 1
 	private static let kindPickFile: UInt64 = 2
@@ -19,10 +19,11 @@ final class OnechaHost: NSObject, UIDocumentPickerDelegate {
 	private static let kindExportFile: UInt64 = 11
 
 	private static let maxPickBytes = 16 * 1024 * 1024
-	private static let keychainService = "onecha.secrets"
+	private static let keychainService = "oneach.secrets"
+	private static let legacyService = "onecha.secrets"
 
 	private weak var hostView: UIView?
-	private let queue = DispatchQueue(label: "onecha.host.worker")
+	private let queue = DispatchQueue(label: "oneach.host.worker")
 	private var handledSequence: UInt64 = 0
 	private var pendingSequence: UInt64 = 0
 	private var busy = false
@@ -184,15 +185,19 @@ final class OnechaHost: NSObject, UIDocumentPickerDelegate {
 			name = String(payload[payload.startIndex..<split])
 			value = String(payload[payload.index(after: split)...])
 		}
+		let legacyName = name.replacingOccurrences(of: "oneach.", with: "onecha.", options: .anchored)
 		do {
 			switch kind {
 			case Self.kindSecretGet:
-				let stored = try Keychain.read(service: Self.keychainService, account: name) ?? Data()
+				let stored = try Keychain.read(service: Self.keychainService, account: name)
+					?? Keychain.read(service: Self.legacyService, account: legacyName) ?? Data()
 				Self.complete(sequence, status: 0, text: "secret", data: stored)
 			case Self.kindSecretSet:
 				try Keychain.write(service: Self.keychainService, account: name, data: Data(value.utf8))
+				try? Keychain.delete(service: Self.legacyService, account: legacyName)
 				Self.complete(sequence, status: 0, text: "stored")
 			case Self.kindSecretDelete:
+				try Keychain.delete(service: Self.legacyService, account: legacyName)
 				try Keychain.delete(service: Self.keychainService, account: name)
 				Self.complete(sequence, status: 0, text: "stored")
 			default:

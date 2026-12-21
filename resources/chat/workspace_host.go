@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"github.com/diiyw/onecha/resources/chat/host"
+	"github.com/diiyw/oneach/resources/chat/host"
 	"github.com/onix-engine/onix/window"
 	"github.com/onix-engine/onix/window/filedialog"
 )

@@ -106,32 +106,27 @@ func (r *toolRuntime) toolLabel(entry tool, args json.RawMessage) toolCaption {
 	if entry.Builtin != "use" {
 		return toolDisplayName(entry)
 	}
-	var input struct{ URI string }
-	if err := json.Unmarshal(args, &input); err != nil {
+	req, err := parseUse(args)
+	if err != nil {
 		return toolCaption{Key: "tool.resource"}
 	}
-	if u, err := url.Parse(input.URI); err == nil {
-		switch u.Scheme {
-		case "http", "https":
-			return toolCaption{Key: "tool.request", Arg: strings.ToUpper(u.Scheme)}
-		case "fs":
-			if op, ok := fsOperations[u.Host]; ok {
-				return toolCaption{Key: op.caption}
-			}
-		case "skill":
-			if u.Host != "" {
-				return toolCaption{Key: "tool.skillNamed", Arg: u.Host}
-			}
-			return toolCaption{Key: "tool.skill"}
-		case "mcp", "plugin":
-			if target, err := r.lookup(u); err == nil {
-				return toolDisplayName(target)
-			}
-			if u.Scheme == "mcp" {
-				return toolCaption{Key: "tool.mcp"}
-			}
-			return toolCaption{Key: "tool.plugin"}
+	switch req.Schema {
+	case "http", "https":
+		return toolCaption{Key: "tool.request", Arg: strings.ToUpper(req.Schema)}
+	case "fs":
+		if op, ok := fsOperations[req.Method]; ok {
+			return toolCaption{Key: op.caption}
 		}
+	case "skill":
+		return toolCaption{Key: "tool.skillNamed", Arg: req.Host}
+	case "mcp", "plugin":
+		if target, err := r.lookup(req); err == nil {
+			return toolDisplayName(target)
+		}
+		if req.Schema == "mcp" {
+			return toolCaption{Key: "tool.mcp"}
+		}
+		return toolCaption{Key: "tool.plugin"}
 	}
 	return toolCaption{Key: "tool.resource"}
 }
@@ -157,53 +152,35 @@ func builtinToolCaption(name string) toolCaption {
 	}
 }
 
-func (r *toolRuntime) use(ctx context.Context, uri string, flags map[string]string) (string, error) {
-	u, err := url.Parse(uri)
-	if err != nil {
-		return "", err
-	}
-	if u.User != nil {
-		return "", fmt.Errorf("URL 不接受用户信息")
-	}
-	if u.Scheme != "http" && u.Scheme != "https" && len(flags) > 0 {
-		return "", fmt.Errorf("请求选项只适用于 HTTP URL")
-	}
-	switch u.Scheme {
+func (r *toolRuntime) use(ctx context.Context, req useRequest) (string, error) {
+	switch req.Schema {
 	case "fs":
-		if strings.Contains(uri, "#") {
-			return "", fmt.Errorf("fs 参数中的 # 请编码为 %%23")
-		}
-		return r.useFS(ctx, u)
+		return r.useFS(ctx, req)
 	case "http", "https":
-		if r.approve != nil {
-			detail := uri
-			if len(flags) > 0 {
-				data, _ := json.MarshalIndent(flags, "", "  ")
-				detail += "\n" + string(data)
-			}
-			if err := r.approve(ctx, detail); err != nil {
+		return r.useHTTP(ctx, req)
+	case "skill":
+		if req.Method != "" || req.Payload != nil {
+			return "", fmt.Errorf("skill 只需要 host 指定技能名称")
+		}
+		return r.readSkill(req.Host)
+	case "mcp", "plugin":
+		t, err := r.lookup(req)
+		if err != nil {
+			return "", err
+		}
+		args, err := req.toolArguments(t.Schema)
+		if err != nil {
+			return "", err
+		}
+		if t.Plugin == nil {
+			if err := validateArguments(t.Schema, args); err != nil {
 				return "", err
 			}
-		}
-		return readHTTPResource(ctx, u, flags)
-	case "skill":
-		return r.readSkill(u)
-	case "mcp", "plugin":
-		t, err := r.lookup(u)
-		if err != nil {
-			return "", err
-		}
-		query, err := url.ParseQuery(u.RawQuery)
-		if err != nil {
-			return "", err
-		}
-		args, err := queryArguments(query, t.Schema)
-		if err != nil {
-			return "", err
+			return callMCPTool(ctx, r.clients, t, args)
 		}
 		return r.call(ctx, t, args)
 	default:
-		return "", fmt.Errorf("不支持的资源协议 %q", u.Scheme)
+		return "", fmt.Errorf("不支持的资源协议 %q", req.Schema)
 	}
 }
 
@@ -215,38 +192,41 @@ func resourceOwner(owner string) string {
 	return fmt.Sprintf("server-%x", digest[:8])
 }
 
-func resourceURL(scheme, owner, name string) string {
-	return (&url.URL{Scheme: scheme, Host: resourceOwner(owner), Path: "/" + name}).String()
-}
-func (r *toolRuntime) lookup(u *url.URL) (tool, error) {
-	name := strings.TrimPrefix(u.Path, "/")
+func (r *toolRuntime) lookup(req useRequest) (tool, error) {
+	if req.Method == "" {
+		return tool{}, fmt.Errorf("请用 method 指定工具名称")
+	}
 	var found *tool
 	for _, entry := range r.tools {
-		if entry.Builtin != "" || entry.Command != "" || entry.Name != name {
+		if entry.Builtin != "" || entry.Command != "" || entry.Name != req.Method {
 			continue
 		}
 		owner := entry.Server
+		var match bool
 		if entry.Plugin != nil {
-			if u.Scheme != "plugin" {
+			if req.Schema != "plugin" {
 				continue
 			}
 			owner = entry.Plugin.ID
-			if strings.EqualFold(entry.Plugin.Name, u.Host) {
-				owner = u.Host
+			match = strings.EqualFold(entry.Plugin.Name, req.Host)
+		} else if req.Schema == "mcp" {
+			// Always connect with the configured endpoint, including its transport.
+			if endpoint, err := url.Parse(entry.URL); err == nil && (endpoint.Scheme == "http" || endpoint.Scheme == "https") {
+				match = req.Host == endpoint.Host+endpoint.EscapedPath()
 			}
-		} else if u.Scheme != "mcp" {
+		} else {
 			continue
 		}
-		if !strings.EqualFold(owner, u.Host) && !strings.EqualFold(resourceOwner(owner), u.Host) {
+		if !match && !strings.EqualFold(owner, req.Host) && !strings.EqualFold(resourceOwner(owner), req.Host) {
 			continue
 		}
 		if found != nil {
-			return tool{}, fmt.Errorf("名称有冲突：%s", u)
+			return tool{}, fmt.Errorf("名称有冲突：%s / %s", req.Host, req.Method)
 		}
 		found = &entry
 	}
 	if found == nil {
-		return tool{}, fmt.Errorf("未找到工具 %s，请调用 list 查看可用工具", u)
+		return tool{}, fmt.Errorf("未找到工具 %s / %s，请调用 list 查看可用工具", req.Host, req.Method)
 	}
 	return *found, nil
 }
@@ -269,25 +249,11 @@ func (r *toolRuntime) call(ctx context.Context, t tool, args json.RawMessage) (s
 		}
 		return r.list(), ctx.Err()
 	case "use":
-		var input struct {
-			URI, Method string
-			Body        *string
-			Headers     map[string]string
-		}
-		if err := json.Unmarshal(args, &input); err != nil {
+		req, err := parseUse(args)
+		if err != nil {
 			return "", err
 		}
-		flags := map[string]string{}
-		if input.Method != "" {
-			flags["method"] = input.Method
-		}
-		if input.Body != nil {
-			flags["body"] = *input.Body
-		}
-		for k, v := range input.Headers {
-			flags["header:"+k] = v
-		}
-		return r.use(ctx, input.URI, flags)
+		return r.use(ctx, req)
 	case "shell":
 		var input shellRequest
 		if err := json.Unmarshal(args, &input); err != nil {
@@ -304,13 +270,13 @@ func (r *toolRuntime) call(ctx context.Context, t tool, args json.RawMessage) (s
 		return input.run(ctx, r.fileRoots)
 	}
 	if t.Plugin != nil {
+		if err := validateArguments(t.Schema, args); err != nil {
+			return "", err
+		}
 		if r.approve != nil && t.Plugin.Script.privileged() {
 			if err := r.approve(ctx, t.Plugin.Name+" / "+t.Name+" "+string(args)); err != nil {
 				return "", err
 			}
-		}
-		if err := validateArguments(t.Schema, args); err != nil {
-			return "", err
 		}
 		if r.workspaceErr != nil && t.Plugin.Script.Permissions.Shell {
 			return "", r.workspaceErr
@@ -380,20 +346,40 @@ func queryArguments(values url.Values, schema json.RawMessage) (json.RawMessage,
 			return nil, fmt.Errorf("参数 %s 重复", key)
 		}
 	}
-	raw, err := json.Marshal(args)
+	return json.Marshal(args)
+}
+
+func (r *toolRuntime) useHTTP(ctx context.Context, input useRequest) (string, error) {
+	u, flags, err := input.httpRequest()
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	return raw, validateArguments(schema, raw)
+	if r.approve != nil {
+		detail := u.String()
+		data, _ := json.MarshalIndent(flags, "", "  ")
+		detail += "\n" + string(data)
+		if err := r.approve(ctx, detail); err != nil {
+			return "", err
+		}
+	}
+	return readHTTPResource(ctx, u, flags)
+}
+
+func resourceHTTPMethod(method string) (string, error) {
+	switch strings.ToUpper(method) {
+	case "", "GET":
+		return "GET", nil
+	case "POST":
+		return "POST", nil
+	default:
+		return "", fmt.Errorf("HTTP 方法需要 GET 或 POST")
+	}
 }
 
 func readHTTPResource(ctx context.Context, u *url.URL, flags map[string]string) (string, error) {
-	method := strings.ToUpper(flags["method"])
-	if method == "" {
-		method = "GET"
-	}
-	if method != "GET" && method != "POST" {
-		return "", fmt.Errorf("HTTP 方法需要 GET 或 POST")
+	method, err := resourceHTTPMethod(flags["method"])
+	if err != nil {
+		return "", err
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), strings.NewReader(flags["body"]))
 	if err != nil {
@@ -464,7 +450,7 @@ func (r *toolRuntime) list() string {
 		t := r.tools[name]
 		description := t.Description
 		if t.Server != "" {
-			description = strings.TrimSpace(resourceURL("mcp", t.Server, t.Name) + " " + description)
+			description = strings.TrimSpace(useExample("mcp", t.Server, t.Name) + " " + description)
 		}
 		fmt.Fprintf(&b, "- %s  %s  %s\n", name, description, t.Schema)
 	}
@@ -474,7 +460,7 @@ func (r *toolRuntime) list() string {
 	}
 	b.WriteString("\n技能库\n")
 	for _, name := range slices.Sorted(maps.Keys(r.skills())) {
-		fmt.Fprintf(&b, "- skill://%s\n", name)
+		fmt.Fprintf(&b, "- %s\n", useExample("skill", name, ""))
 	}
 	if mobileHost() {
 		b.WriteString("\n当前平台的 MCP 连接使用 Streamable HTTP。")

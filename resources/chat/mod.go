@@ -103,6 +103,7 @@ type Mod struct {
 	updates               updateState
 
 	picker           composerPicker
+	attachOpen       bool
 	drawerPage       drawerPage
 	closing          *overlayExit
 	historyLoaded    bool
@@ -129,6 +130,7 @@ func (m *Mod) Install(c *module.Context) error {
 	m.images = newAttachmentImages(m.submit)
 	m.results = make(chan workerResult, 32)
 	m.settings = m.store.load()
+	m.updates.startupPending = releaseVersionCode(appVersion) != 0
 	m.pluginDiscoveries = make(map[string]pluginDiscovery)
 	m.blank = &conversation{}
 	m.active = m.blank
@@ -211,6 +213,10 @@ func (m *Mod) Update(*module.Context, module.Tick) error {
 	}
 	m.drainResults()
 	m.pollHost()
+	if m.updates.startupPending && !m.loadingDir && !m.startupPluginsPending {
+		m.checkUpdate()
+	}
+	m.showUpdatePromptIfReady()
 	m.refreshHistoryDate()
 	m.refreshWorkspace()
 	m.updateSelection()
@@ -327,6 +333,20 @@ func (m *Mod) OnMessage(_ *module.Context, msg module.Message) error {
 func (m *Mod) handle(event module.Input) {
 	// Keep the scrim in place and ignore repeat taps until the exit finishes.
 	if m.closing != nil && event.HTMLKind != htmlui.EventInput && event.HTMLKind != htmlui.EventChange {
+		return
+	}
+	if m.updates.promptOpen {
+		switch {
+		case event.HTMLKind == htmlui.EventClick:
+			switch event.HTMLID {
+			case "update-later", "update-scrim":
+				m.dismissUpdatePrompt(false)
+			case "update-now":
+				m.dismissUpdatePrompt(true)
+			}
+		case event.Event.Kind == scene.InputEventKeyDown && event.Event.Key == input.KeyEscape:
+			m.dismissUpdatePrompt(false)
+		}
 		return
 	}
 	switch event.HTMLKind {
@@ -929,6 +949,7 @@ func (m *Mod) renderDrawerLabel() {
 // setAttachMenu shows or hides the popup anchored to the + button. The scrim
 // covers the whole window, so a click anywhere outside the popup closes it.
 func (m *Mod) setAttachMenu(open bool) {
+	m.attachOpen = open
 	if open {
 		m.setPicker(pickerClosed)
 	}

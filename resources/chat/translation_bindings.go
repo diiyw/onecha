@@ -96,6 +96,8 @@ var staticTranslations = []struct {
 	{"about-heading", "about.title", ""},
 	{"back-about-settings", "settings.back", "aria-label"},
 	{"check-update", "about.check", ""},
+	{"update-later", "about.updateLater", ""},
+	{"update-scrim", "about.updateLater", "aria-label"},
 	{"language-heading", "language.title", ""},
 	{"back-language-settings", "settings.back", "aria-label"},
 	{"back-settings", "settings.back", "aria-label"},

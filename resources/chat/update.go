@@ -221,20 +221,27 @@ func (r appRelease) androidCommand() (string, error) {
 }
 
 type updateState struct {
-	release     *appRelease
-	cancel      context.CancelFunc
-	hostPending bool
-	busy        bool
-	status      string
-	err         error
+	startupPending  bool
+	promptOpen      bool
+	promptedVersion string
+	release         *appRelease
+	cancel          context.CancelFunc
+	hostPending     bool
+	busy            bool
+	status          string
+	err             error
 }
 
 func (m *Mod) checkUpdate() {
-	if m.updates.busy {
+	if m.updates.busy || m.updates.promptOpen {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	m.updates = updateState{cancel: cancel, busy: true, status: "about.checking"}
+	m.updates.startupPending = false
+	m.updates.cancel = cancel
+	m.updates.busy = true
+	m.updates.status = "about.checking"
+	m.updates.err = nil
 	m.renderAbout()
 	go func() {
 		client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -250,18 +257,61 @@ func (m *Mod) checkUpdate() {
 
 func (m *Mod) finishUpdateCheck(release *appRelease, err error) {
 	m.updates.cancel()
-	m.updates = updateState{status: "about.current"}
+	m.updates.cancel = nil
+	m.updates.busy = false
+	m.updates.err = err
 	switch {
 	case err != nil:
+		// A failed recheck doesn't invalidate an already verified release.
 		m.updates.status = "about.checkFailed"
-		m.updates.err = err
 	case release == nil:
+		m.updates.release = nil
 		m.updates.status = "about.noRelease"
 	case release.newerThan(appVersion):
 		m.updates.release = release
 		m.updates.status = "about.available"
+	default:
+		m.updates.release = nil
+		m.updates.status = "about.current"
 	}
 	m.renderAbout()
+}
+
+func (m *Mod) showUpdatePromptIfReady() {
+	u := &m.updates
+	if u.release == nil || u.promptedVersion == u.release.Version || u.status != "about.available" {
+		return
+	}
+	// Wait for other overlays and active conversations to finish.
+	if m.loadingDir || m.hostPoll != 0 || m.closing != nil || m.dragging ||
+		m.drawerPage != drawerClosed && m.drawerPage != drawerAbout ||
+		m.picker != pickerClosed || m.attachOpen || m.messageEditor != nil || m.selection != nil || m.selectionPress != nil {
+		return
+	}
+	if m.drawerPage == drawerClosed {
+		if m.active.cancel != nil || m.active.draft != "" || len(m.active.pending) != 0 {
+			return
+		}
+		content := m.context.Content()
+		if field, ok := content.HTMLControl(content.Root(), "prompt"); ok && content.FocusedControl() == field {
+			return
+		}
+	}
+	u.promptedVersion = u.release.Version
+	u.promptOpen = true
+	m.node("update-prompt").SetHidden(false)
+}
+
+func (m *Mod) dismissUpdatePrompt(install bool) {
+	m.exitOverlay("update-dialog", "update-scrim", func() {
+		m.updates.promptOpen = false
+		m.node("update-prompt").SetHidden(true)
+		if install {
+			// Keep progress, errors and retry controls visible during the native handoff.
+			m.setDrawerPage(drawerAbout)
+			m.installUpdate()
+		}
+	})
 }
 
 func (m *Mod) installUpdate() {
@@ -333,7 +383,9 @@ func (m *Mod) renderAbout() {
 	} else {
 		version = "v" + version
 	}
-	m.node("about-version").SetText(m.tr("about.version", version))
+	current := m.tr("about.version", version)
+	m.node("about-version").SetText(current)
+	m.node("update-current").SetText(current)
 
 	setDisabled := func(id string) {
 		if m.updates.busy {
@@ -345,14 +397,24 @@ func (m *Mod) renderAbout() {
 	setDisabled("check-update")
 	setDisabled("install-update")
 	release := m.updates.release
+	for _, id := range []string{"open-history", "open-settings", "open-about", "install-update"} {
+		m.node(id + "-dot").SetHidden(release == nil)
+		if release != nil {
+			m.node(id).SetAttribute("aria-describedby", "update-title")
+		} else {
+			m.node(id).RemoveAttribute("aria-describedby")
+		}
+	}
 	action := m.node("install-update")
 	action.SetHidden(release == nil)
 	if release != nil {
-		key := "about.openRelease"
+		actionKey, promptKey := "about.openRelease", "about.openRelease"
 		if runtime.GOOS == "android" || runtime.GOOS == "ios" && release.iosURL() != release.pageURL() {
-			key = "about.install"
+			actionKey, promptKey = "about.install", "about.updateNow"
 		}
-		action.SetText(m.tr(key))
+		m.node("install-update-label").SetText(m.tr(actionKey))
+		m.node("update-title").SetText(m.tr("about.updateTitle", "v"+release.Version))
+		m.node("update-now").SetText(m.tr(promptKey))
 	}
 
 	status := m.node("about-status")

@@ -221,12 +221,12 @@ button:disabled { opacity: .45; }
 #approval-allow-all > span { color: #e87922; }
 #approval-trigger:focus-visible, #approval-menu .menu-item:focus-visible { outline: 2px solid #749aff; outline-offset: -2px; }
 
-/* ---- model picker ---- */
-#model-picker { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 22; }
-#model-scrim { z-index: 0; background-color: rgba(4, 6, 10, .65); }
-#model-dialog { position: relative; z-index: 1; display: flex; flex-direction: column; width: 100%; max-width: 440px; max-height: 100%; padding: 16px; border: 1px solid #303747; border-radius: 20px; background-color: #161a23; box-shadow: 0 14px 36px rgba(0, 0, 0, .48); }
+/* ---- dialogs ---- */
+#model-picker, #update-prompt { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 22; }
+#model-scrim, #update-scrim { z-index: 0; background-color: rgba(4, 6, 10, .65); }
+#model-dialog, #update-dialog { position: relative; z-index: 1; display: flex; flex-direction: column; width: 100%; max-width: 440px; max-height: 100%; padding: 16px; border: 1px solid #303747; border-radius: 20px; background-color: #161a23; box-shadow: 0 14px 36px rgba(0, 0, 0, .48); }
 #model-head { display: flex; flex: none; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
-#model-title { margin: 0; font-size: 19px; font-weight: 600; }
+#model-title, #update-title { margin: 0; font-size: 19px; font-weight: 600; }
 #model-close { color: #c5cbdb; font-size: 21px; }
 #model-search-box { display: flex; flex: none; align-items: center; gap: 9px; height: 40px; margin-bottom: 8px; padding: 0 11px; border: 1px solid #303749; border-radius: 11px; background-color: #11151d; }
 #model-search-box .icon { width: 16px; height: 16px; flex: none; }
@@ -416,6 +416,22 @@ button:disabled { opacity: .45; }
 .settings-form-status { max-height: 66px; margin-bottom: 8px; padding: 7px 10px; border-radius: 9px; background-color: #222836; color: #e0e5f1; font-size: 13px; line-height: 18px; overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; }
 .settings-form-actions { display: flex; gap: 10px; }
 .settings-form-actions button { height: 48px; border-radius: 12px; font-size: 15px; }
+/* Update reminders */
+#open-history, #open-settings, #install-update { position: relative; }
+.update-dot { display: block; flex: none; width: 8px; height: 8px; border-radius: 4px; background-color: #ff454f; pointer-events: none; }
+.icon-action .update-dot, #install-update-dot { position: absolute; top: 6px; right: 6px; }
+#install-update-label { pointer-events: none; }
+#update-prompt { z-index: 24; }
+#update-dialog { max-width: 360px; padding: 20px; gap: 20px; overflow-y: auto; }
+#update-heading { display: flex; align-items: center; gap: 12px; }
+#update-heading .icon { flex: none; width: 40px; height: 40px; }
+#update-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#update-current { margin-top: 4px; font-size: 14px; line-height: 20px; }
+#update-actions button { padding: 0 8px; }
+#update-later { flex: 1; }
+#update-now { flex: 2; }
+#update-actions button:focus-visible { outline: 2px solid #749aff; outline-offset: 2px; }
+#about-update-actions button { flex: 1; min-width: 0; padding: 0 10px; }
 #about-update-actions { margin-top: 12px; }
 #about-status { margin-top: 8px; }
 #cancel-provider { flex: 1; }
@@ -477,10 +493,10 @@ button:disabled { opacity: .45; }
 #app[data-theme="light"] #history-status, #app[data-theme="light"] #plugin-list .plugin-error { color: #a5323c; }
 
 #app[data-theme="light"] #composer-box, #app[data-theme="light"] .composer-menu,
-#app[data-theme="light"] #model-dialog, #app[data-theme="light"] #drawer { background-color: #ffffff; border-color: #d8e0eb; }
+#app[data-theme="light"] #model-dialog, #app[data-theme="light"] #update-dialog, #app[data-theme="light"] #drawer { background-color: #ffffff; border-color: #d8e0eb; }
 #app[data-theme="light"] #composer-box { box-shadow: 0 6px 20px rgba(23, 44, 75, .10); }
-#app[data-theme="light"] .composer-menu, #app[data-theme="light"] #model-dialog { box-shadow: 0 10px 28px rgba(23, 44, 75, .18); }
-#app[data-theme="light"] .composer-scrim, #app[data-theme="light"] #model-scrim,
+#app[data-theme="light"] .composer-menu, #app[data-theme="light"] #model-dialog, #app[data-theme="light"] #update-dialog { box-shadow: 0 10px 28px rgba(23, 44, 75, .18); }
+#app[data-theme="light"] .composer-scrim, #app[data-theme="light"] #model-scrim, #app[data-theme="light"] #update-scrim,
 #app[data-theme="light"] #settings-scrim { background-color: rgba(22, 36, 58, .38); }
 #app[data-theme="light"] #drawer-bar { background-color: #9aa9bd; }
 
@@ -587,7 +603,7 @@ button:disabled { opacity: .45; }
 /* ---- overlay motion ---- */
 .composer-scrim, #settings-scrim { animation: scrim-in .2s ease-out; }
 .composer-menu { animation: menu-in .18s cubic-bezier(.22, 1, .36, 1); transform-origin: left bottom; }
-#model-dialog { animation: dialog-in .22s cubic-bezier(.22, 1, .36, 1); }
+#model-dialog, #update-dialog { animation: dialog-in .22s cubic-bezier(.22, 1, .36, 1); }
 #drawer { animation: drawer-in .26s cubic-bezier(.22, 1, .36, 1); }
 #drawer.history-drawer { animation: history-in .26s cubic-bezier(.22, 1, .36, 1); }
 #history-page, #drawer-scroll, #providers-page, #plugins-page, #language-page, #about-page, .settings-form { animation: drawer-page-in .2s ease-out; }
@@ -607,13 +623,13 @@ button:disabled { opacity: .45; }
   transition: opacity .18s ease-in-out, transform .18s cubic-bezier(.4, 0, .6, 1);
 }
 .composer-menu[data-closing], #ws-menu[data-closing] { transform: translateY(10px) scale(.98); }
-#model-dialog[data-closing] { transform: translateY(12px) scale(.96); }
+#model-dialog[data-closing], #update-dialog[data-closing] { transform: translateY(12px) scale(.96); }
 #drawer[data-closing] { transform: translateY(36px); }
 #drawer.history-drawer[data-closing] { transform: translateX(-100%); opacity: 1; }
 
 @media (prefers-reduced-motion: reduce) {
   #app [data-closing] { transition: none; }
-  .composer-scrim, #settings-scrim, .composer-menu, #model-dialog, #drawer, #drawer.history-drawer,
+  .composer-scrim, #settings-scrim, .composer-menu, #model-dialog, #update-dialog, #drawer, #drawer.history-drawer,
   #history-page, #drawer-scroll, #providers-page, #plugins-page, #language-page, #about-page, .settings-form {
     animation: none;
   }
@@ -676,7 +692,7 @@ button:disabled { opacity: .45; }
 <body>
 <div id="app" data-theme="dark">
   <div id="toolbar">
-    <button id="open-history" class="icon-action" type="button"><img class="icon" src="icon://menu" alt=""></button>
+    <button id="open-history" class="icon-action" type="button"><img class="icon" src="icon://menu" alt=""><span id="open-history-dot" class="update-dot" aria-hidden="true" hidden></span></button>
     <button id="new-chat" class="icon-action" type="button"><img class="icon" src="icon://chat-plus" alt=""></button>
   </div>
   <div id="messages">
@@ -761,6 +777,23 @@ button:disabled { opacity: .45; }
     </div>
   </div>
 
+  <div id="update-prompt" hidden>
+    <button id="update-scrim" class="composer-scrim" type="button"></button>
+    <div id="update-dialog" role="dialog" aria-modal="true" aria-labelledby="update-title" aria-describedby="update-current">
+      <div id="update-heading">
+        <img class="icon" src="icon://oneach" alt="">
+        <div id="update-copy">
+          <h2 id="update-title"></h2>
+          <div id="update-current" class="settings-detail"></div>
+        </div>
+      </div>
+      <div id="update-actions" class="settings-form-actions">
+        <button id="update-later" class="ghost" type="button"></button>
+        <button id="update-now" class="primary" type="button"></button>
+      </div>
+    </div>
+  </div>
+
   <div id="panel" hidden>
     <button id="settings-scrim" type="button"></button>
     <div id="drawer" role="dialog" aria-modal="true">
@@ -793,7 +826,7 @@ button:disabled { opacity: .45; }
         </div>
         <div id="history-footer">
           <button id="open-workspace" class="icon-action" type="button" aria-controls="workspace-page"><img class="icon" src="icon://folder" alt=""><span id="workspace-label"></span></button>
-          <button id="open-settings" class="icon-action" type="button"><img id="settings-icon" class="icon" src="icon://settings" alt=""></button>
+          <button id="open-settings" class="icon-action" type="button"><img id="settings-icon" class="icon" src="icon://settings" alt=""><span id="open-settings-dot" class="update-dot" aria-hidden="true" hidden></span></button>
           <button id="theme-toggle" class="icon-action" type="button"><img id="theme-icon" class="icon" src="icon://sun" alt=""></button>
         </div>
       </div>
@@ -903,6 +936,7 @@ button:disabled { opacity: .45; }
             <span class="settings-divider" aria-hidden="true"></span>
             <span class="settings-icon settings-icon-provider"><img class="icon" src="icon://oneach" alt=""></span>
             <span id="settings-about-name" class="settings-name settings-copy"></span>
+            <span id="open-about-dot" class="update-dot" aria-hidden="true" hidden></span>
             <img class="icon settings-chevron" src="icon://chevron-right" alt="">
           </button>
         </div>
@@ -944,7 +978,10 @@ button:disabled { opacity: .45; }
           <div id="about-version" class="settings-detail"></div>
           <div id="about-update-actions" class="settings-form-actions">
             <button id="check-update" class="ghost" type="button"></button>
-            <button id="install-update" class="primary" type="button" hidden></button>
+            <button id="install-update" class="primary" type="button" hidden>
+              <span id="install-update-label"></span>
+              <span id="install-update-dot" class="update-dot" aria-hidden="true" hidden></span>
+            </button>
           </div>
           <div id="about-status" class="settings-form-status" role="status" hidden></div>
           <p class="settings-detail"><a href="https://github.com/jdecked/twemoji">Twemoji</a> © 2020 Twitter, Inc. and other contributors · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></p>

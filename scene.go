@@ -30,8 +30,10 @@ func applyPageInsets(world *ecs.World, viewportHeight int, top, overlap float32)
 			node, _ := html.NodeByID(world, page, id)
 			node.SetAttribute("style", fmt.Sprintf("margin-top:%.2fpx", topInset))
 		}
-		picker, _ := html.NodeByID(world, page, "model-picker")
-		picker.SetAttribute("style", fmt.Sprintf("padding-top:%.2fpx", topInset+16))
+		for _, id := range []string{"model-picker", "update-prompt"} {
+			dialog, _ := html.NodeByID(world, page, id)
+			dialog.SetAttribute("style", fmt.Sprintf("padding-top:%.2fpx", topInset+16))
+		}
 		if surface.Ref().Height != height {
 			surface.Mut().Height = height
 		}

@@ -4,11 +4,19 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/module"
+	"github.com/onix-engine/onix/scene"
+	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
 func TestFetchAppReleaseDownloads(t *testing.T) {
@@ -185,5 +193,166 @@ func TestLegacyReleaseAssets(t *testing.T) {
 	r.Assets = append(r.Assets, releaseAsset{apk, "https://example.org/new.apk"})
 	if _, err := r.androidCommand(); err == nil {
 		t.Fatal("accepted a corrupted renamed APK")
+	}
+}
+
+type updateTransport struct{}
+
+func (updateTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if !strings.HasPrefix(r.URL.String(), updateEndpoint+"?") || r.URL.Query().Get("current") != "1.0.0" {
+		return nil, fmt.Errorf("unexpected update request: %v", r.URL)
+	}
+	body := fmt.Sprintf(`{"repo":%q,"tag":"v1.1.0","latestVersion":"1.1.0"}`, releaseRepo)
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+func TestStartupUpdatePromptAndBadges(t *testing.T) {
+	version, transport := appVersion, http.DefaultTransport
+	t.Cleanup(func() { appVersion, http.DefaultTransport = version, transport })
+	appVersion = "1.0.0"
+	m, _ := newStreamingChat(t)
+	http.DefaultTransport = updateTransport{}
+	content := m.context.Content()
+	surface := content.Mut[htmlui.Surface](content.Root())
+	surface.Width, surface.Height = 360, 780
+	tick := func() {
+		t.Helper()
+		if err := m.Update(m.context, module.Tick{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := content.SyncHTML(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click := func(id string) {
+		m.handle(module.Input{HTMLKind: htmlui.EventClick, HTMLID: id})
+		tick()
+	}
+	checkDot := func(id string) {
+		t.Helper()
+		button, visible := m.node(id).Bounds()
+		dot, ok := m.node(id + "-dot").Bounds()
+		if !visible || !ok || dot.Width != 8 || dot.Height != 8 || dot.X < button.X || dot.Y < button.Y ||
+			dot.X+dot.Width > button.X+button.Width || dot.Y+dot.Height > button.Y+button.Height {
+			t.Fatalf("%s button %+v, dot %+v", id, button, dot)
+		}
+	}
+
+	tick()
+	if !m.updates.busy || m.updates.startupPending {
+		t.Fatal("expected one startup check")
+	}
+	for m.updates.busy {
+		select {
+		case result := <-m.results:
+			m.applyResult(result)
+		case <-time.After(3 * time.Second):
+			t.Fatal("startup check timed out")
+		}
+	}
+	tick()
+	if m.updates.promptOpen || m.updates.release == nil {
+		t.Fatalf("should badge, without interrupting the streaming response: %+v", m.updates)
+	}
+	checkDot("open-history")
+	m.active.cancel = nil
+	m.active.draft = "draft"
+	tick()
+	if m.updates.promptOpen {
+		t.Fatal("interrupted the draft")
+	}
+	m.active.draft = ""
+	click("attach")
+	if m.updates.promptOpen {
+		t.Fatal("interrupted the attachment menu")
+	}
+	click("attach-scrim")
+	if !m.updates.promptOpen {
+		t.Fatal("did not prompt after returning to chat")
+	}
+	prompt, _ := content.HTMLNode(content.Root(), "update-prompt")
+	markup, err := prompt.Serialize()
+	if err != nil || !strings.Contains(markup, "发现新版本 v1.1.0") || !strings.Contains(markup, "当前版本 v1.0.0") {
+		t.Fatalf("unexpected update prompt: %s (%v)", markup, err)
+	}
+	for _, id := range []string{"update-dialog", "update-now", "update-later"} {
+		if box, ok := m.node(id).Bounds(); !ok || box.Width <= 0 || box.Height <= 0 {
+			t.Fatalf("missing %s: %+v", id, box)
+		}
+	}
+	click("open-history")
+	if m.drawerPage != drawerClosed {
+		t.Fatal("click reached the drawer under the prompt")
+	}
+	click("update-later")
+	if m.updates.promptOpen {
+		t.Fatal("prompt reopened after Later")
+	}
+	checkDot("open-history")
+	click("open-history")
+	checkDot("open-settings")
+	click("open-settings")
+	checkDot("open-about")
+	click("open-about")
+	checkDot("install-update")
+
+	recheck := func(release *appRelease, err error) {
+		m.updates.cancel = func() {}
+		m.finishUpdateCheck(release, err)
+		tick()
+	}
+	recheck(nil, io.ErrUnexpectedEOF)
+	checkDot("install-update")
+	recheck(&appRelease{Version: "1.1.0"}, nil)
+	if m.updates.promptOpen {
+		t.Fatal("repeated prompt for the same version")
+	}
+	recheck(&appRelease{Version: "1.2.0"}, nil)
+	if !m.updates.promptOpen {
+		t.Fatal("missing prompt for newer release")
+	}
+	m.handle(module.Input{Event: scene.InputEvent{Kind: scene.InputEventKeyDown, Key: input.KeyEscape}})
+	if m.updates.promptOpen || m.drawerPage != drawerAbout {
+		t.Fatal("Escape should dismiss only the prompt")
+	}
+	recheck(&appRelease{Version: "1.0.0"}, nil)
+	for _, id := range []string{"open-history-dot", "open-settings-dot", "open-about-dot", "install-update-dot", "install-update", "update-prompt"} {
+		node, ok := content.HTMLNode(content.Root(), id)
+		if _, hidden := node.Attribute("hidden"); !ok || !hidden {
+			t.Fatalf("%s is not hidden when up to date", id)
+		}
+	}
+}
+
+func TestUpdatePromptOpenFailure(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses a missing xdg-open to simulate failure")
+	}
+	t.Setenv("PATH", t.TempDir())
+	m, _ := newStreamingChat(t)
+	m.active.cancel = nil
+	m.updates.cancel = func() {}
+	m.finishUpdateCheck(&appRelease{Repo: releaseRepo, Version: "9999.99.99"}, nil)
+	m.showUpdatePromptIfReady()
+	m.handle(module.Input{HTMLKind: htmlui.EventClick, HTMLID: "update-now"})
+	if m.updates.promptOpen || m.drawerPage != drawerAbout || !m.updates.busy {
+		t.Fatal("update action should show progress on the About page")
+	}
+	for m.updates.busy {
+		select {
+		case result := <-m.results:
+			m.applyResult(result)
+		case <-time.After(3 * time.Second):
+			t.Fatal("opening release page timed out")
+		}
+	}
+	m.showUpdatePromptIfReady()
+	if m.updates.promptOpen || m.updates.status != "about.installError" || m.updates.release == nil {
+		t.Fatalf("missing retry after open failure: %+v", m.updates)
+	}
+	content := m.context.Content()
+	action, _ := content.HTMLNode(content.Root(), "install-update")
+	if _, disabled := action.Attribute("disabled"); disabled {
+		t.Fatal("retry is disabled")
 	}
 }

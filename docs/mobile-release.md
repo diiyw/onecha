@@ -48,7 +48,11 @@ Release 构建使用 R8 移除未使用的代码和资源。当前原生桥接�
 
 ## 应用内更新
 
-在 Oneach 进入 **设置 → 关于 → 检查更新**。应用向 [OhMyUpdater](https://omu.diiyw.com/api/update?repo=diiyw%2Fonecha) 发送仓库名 `repo`，正式版还会发送当前版本号 `current`。发现新版本后，应用使用接口返回的 `assets[].downloadUrl` 下载 `oneach-update.json` 和更新文件，旧版发布则读取 `update.json`。清单包含完整 APK 和 IPA 的文件名、大小、SHA-256 校验值及 iOS 分发配置。
+正式版每次启动时在后台检查一次更新。发现新版本后，Oneach 会在聊天空闲时或进入「关于」页时弹窗提示。选择「稍后」后，本次运行不会再次弹出同一版本的提示。左上角菜单、设置、关于和更新按钮会保留红点，方便稍后更新。确认已是最新版或没有可用版本后，红点消失。
+
+正式版和开发版都可以通过 **左上角菜单 → 设置 → 关于 → 检查更新** 手动检查。开发版不会自动检查。
+
+应用向 [OhMyUpdater](https://omu.diiyw.com/api/update?repo=diiyw%2Fonecha) 发送仓库名 `repo`，正式版还会发送当前版本号 `current`。发现新版本后，应用使用接口返回的 `assets[].downloadUrl` 下载 `oneach-update.json` 和更新文件，旧版发布则读取 `update.json`。清单包含完整 APK 和 IPA 的文件名、大小、SHA-256 校验值及 iOS 分发配置。
 
 Android 直接下载完整 APK，校验文件大小、SHA-256、包名和版本后，由 Android 系统确认安装。
 

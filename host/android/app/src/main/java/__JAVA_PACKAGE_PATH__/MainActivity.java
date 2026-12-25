@@ -62,6 +62,15 @@ public final class MainActivity extends Activity {
 		));
 		NativeBridge.initPlatformServices(rootView);
 		OneachHost.attach(this);
+        if (savedInstanceState == null) {
+            ReplyNotifications.open(getIntent());
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        ReplyNotifications.open(intent);
     }
 
     @Override
@@ -69,6 +78,7 @@ public final class MainActivity extends Activity {
         super.onResume();
         registerReceiver(timeZoneChanges, new IntentFilter(Intent.ACTION_TIMEZONE_CHANGED));
         syncTimeZone();
+        OneachNative.setBackground(false);
         surfaceView.onResume();
     }
 
@@ -76,6 +86,10 @@ public final class MainActivity extends Activity {
 	protected void onPause() {
         unregisterReceiver(timeZoneChanges);
         surfaceView.onPause();
+        long token = OneachNative.setBackground(true);
+        if (token != 0) {
+            ReplyService.start(this, token);
+        }
 		super.onPause();
 	}
 

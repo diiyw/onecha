@@ -47,6 +47,7 @@ public final class OneachHost {
 	private static final int KIND_OPEN_WORKSPACE = 10;
 	private static final int KIND_EXPORT_FILE = 11;
 	private static final int KIND_SAVE_DOWNLOAD = 12;
+	private static final int KIND_NOTIFICATION_PERMISSION = 13;
 	private static final int REQUEST_EXPORT = 4109;
 	private static File exportFile;
 
@@ -107,6 +108,10 @@ public final class OneachHost {
 				break;
 			case KIND_INSTALL_UPDATE:
 				startUpdate(sequence, OneachNative.hostCommandText());
+				break;
+			case KIND_NOTIFICATION_PERMISSION:
+				ReplyNotifications.requestPermission(activity);
+				OneachNative.hostComplete(sequence, 0, "", null, 0);
 				break;
 			case KIND_COPY_TEXT:
 				copyText(sequence);

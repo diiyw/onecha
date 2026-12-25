@@ -9,6 +9,9 @@ public final class OneachNative {
 	static native void setWindowInsets(float top, float keyboard);
 	static native void setTimeZone(String identifier, int offsetSeconds);
 	static native boolean isLightTheme();
+	static native long setBackground(boolean background);
+	static native String nextReply(long token);
+	static native void openReply(String id);
 	static native boolean imageTouch(boolean start, int count, float x, float y, float x2, float y2);
 
 	public static long hostCommand() { return nativeHostCommand(); }

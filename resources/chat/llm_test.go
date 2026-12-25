@@ -318,7 +318,7 @@ func TestCompletionBeyondFormerToolLimits(t *testing.T) {
 		if round == toolRounds {
 			stream.WriteString(`data: {"choices":[{"delta":{"content":"finished"}}]}` + "\n\n")
 		} else {
-			name, args, count := "list", "{}", 1
+			name, args, count := "list", `{"command":"extension-tools"}`, 1
 			switch round {
 			case 0:
 				name, args = "use", `{"uri":"skill://testing"}`

@@ -4,14 +4,16 @@
 
 | 模型选择的工具 | 调用参数示例 |
 | --- | --- |
-| `list` 列出工具、插件和技能 | `{}` |
-| `list` 刷新本轮的 MCP 工具列表 | `{"refresh":true}` |
+| `list` 查看扩展工具、服务状态和技能 | `{"command":"extension-tools"}` |
+| `list` 重新发现本轮的 MCP 工具并返回更新后的列表 | `{"command":"extension-tools","refresh":true}` |
 | `use` 调用 MCP | `{"schema":"mcp","host":"127.0.0.1:8080/mcp","method":"lookup","payload":{"id":1}}` |
 | `use` 调用插件 | `{"schema":"plugin","host":"example","method":"lookup","payload":{"id":1}}` |
 | `use` 加载技能 | `{"schema":"skill","host":"review"}` |
 | `use` 请求网页 | `{"schema":"https","host":"example.com/search","method":"get","payload":{"q":"C++"}}` |
 | `use` 提交数据 | `{"schema":"https","host":"example.com/api","method":"post","headers":{"Content-Type":"application/json"},"payload":{"id":1}}` |
 | `shell` 运行本机命令 | `{"command":"ps aux | grep linux"}` |
+
+`list extension-tools` 的工具名是 `list`，必填参数 `command` 指定子命令 `extension-tools`。结果包含 MCP 和插件提供的工具及参数、服务状态和可用技能。内置工具的说明由各自的工具定义提供，列表中不再重复。
 
 `use` 用 `schema` 指定协议，`host` 指定完整目标（包含路径，省略协议前缀），`method` 指定操作，`payload` 传入参数对象或字符串。只有文件补丁可以省略 `host`。技能只需 `schema` 和 `host`。旧版 `uri` 调用仍可执行，请勿与新格式混用。
 
@@ -106,7 +108,7 @@ deleted file mode 100644
 
 在设置文件所在目录创建 `skills/review/SKILL.md` 即可通过 `{"schema":"skill","host":"review"}` 加载。技能内容作为工具结果进入本轮模型上下文。插件也可以随包提供技能。
 
-在「设置 → 插件」中添加 MCP。Streamable HTTP 填服务端点，桌面 stdio 填 JSON 数组，如 `["my-mcp-server","--workspace","/work/project"]`。模型通过 `list({})` 可以查看服务器发布的工具及其输入类型。`host` 可填 `list` 中的服务名称，也可以填已配置 HTTP 服务的主机、端口和路径，例如端点为 `https://example.com/mcp` 时填 `example.com/mcp`。实际连接沿用配置中的完整端点。stdio 服务使用服务名称。
+在「设置 → 插件」中添加 MCP。Streamable HTTP 填服务端点，桌面 stdio 填 JSON 数组，如 `["my-mcp-server","--workspace","/work/project"]`。模型通过 `list({"command":"extension-tools"})` 可以查看服务器发布的工具及其输入类型。`host` 可填列表中的服务名称，也可以填已配置 HTTP 服务的主机、端口和路径，例如端点为 `https://example.com/mcp` 时填 `example.com/mcp`。实际连接沿用配置中的完整端点。stdio 服务使用服务名称。
 
 MCP 和插件的 `method` 填工具名，`payload` 按工具声明的输入类型传 JSON 对象，例如 `{"id":1,"code":"001"}`。无参数时可以省略 `payload`。如果工具只声明一个字符串参数（如 `key`），可以将 `{"key":"xxx"}` 简写为 `"xxx"`。
 

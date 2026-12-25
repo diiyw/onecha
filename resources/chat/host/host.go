@@ -30,6 +30,7 @@ const (
 	KindOpenWorkspace
 	KindExportFile
 	KindSaveDownload
+	KindNotificationPermission
 )
 
 var ErrUnavailable = errors.New("host: native bridge is unavailable")

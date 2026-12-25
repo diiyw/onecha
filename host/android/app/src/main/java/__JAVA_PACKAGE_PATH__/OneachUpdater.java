@@ -24,6 +24,7 @@ import java.util.concurrent.ExecutorService;
 final class OneachUpdater {
     static final int REQUEST_INSTALL_PERMISSION = 4108;
     private static final int MAX_BYTES = 512 * 1024 * 1024;
+    private static final long UPDATE_TIMEOUT_MS = 30L * 60 * 1000;
     private static final String APK_TYPE = "application/vnd.android.package-archive";
 
     private OneachUpdater() {}
@@ -141,7 +142,7 @@ final class OneachUpdater {
         byte[] buffer = new byte[64 * 1024];
         long total = 0;
         int count;
-        long deadline = android.os.SystemClock.elapsedRealtime() + 5 * 60 * 1000;
+        long deadline = android.os.SystemClock.elapsedRealtime() + UPDATE_TIMEOUT_MS;
         while ((count = input.read(buffer)) != -1) {
             total += count;
             if (total > size || android.os.SystemClock.elapsedRealtime() > deadline) {

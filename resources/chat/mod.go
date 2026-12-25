@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/onix-engine/onix/input"
@@ -49,7 +50,7 @@ type workerResult struct {
 }
 
 // Mod owns the chat surface, its state, and the single-threaded UI updates.
-// Background work only pushes results into a queue that Update drains.
+// The mobile host can transfer ownership of the reply queue while frames stop.
 type Mod struct {
 	workspace        *workspaceView
 	workspaceLinkID  uint64
@@ -61,6 +62,10 @@ type Mod struct {
 	download         *http.Client
 	images           *attachmentImages
 	results          chan workerResult
+	replies          chan workerResult
+	replyUI          replyChanges
+	background       atomic.Pointer[backgroundRun]
+	noticesAsked     bool
 	wake             func()
 	hostPoll         uint64
 	clipboardDone    func(bool)
@@ -129,6 +134,7 @@ func (m *Mod) Install(c *module.Context) error {
 	m.download = newDownloadClient()
 	m.images = newAttachmentImages(m.submit)
 	m.results = make(chan workerResult, 32)
+	m.replies = make(chan workerResult, 32)
 	m.settings = m.store.load()
 	m.updates.startupPending = releaseVersionCode(appVersion) != 0
 	m.pluginDiscoveries = make(map[string]pluginDiscovery)
@@ -168,10 +174,17 @@ func (m *Mod) Install(c *module.Context) error {
 	m.renderSettings()
 	m.renderTheme()
 	m.renderToolApprovalMode()
+	if mobileHost() {
+		mobileChat = m
+	}
 	return nil
 }
 
 func (m *Mod) Destroy(*module.Context) error {
+	if mobileHost() && mobileChat == m {
+		mobileChat = nil
+	}
+	m.stopBackground()
 	m.stopImageGesture()
 	m.clearSelection()
 	close(m.closed)
@@ -205,14 +218,24 @@ func (m *Mod) Destroy(*module.Context) error {
 }
 
 // Update drains background results and native bridge replies on the Onix
-// thread. Nothing else in this module may touch UI state from a goroutine.
+// thread. Background delivery never touches the UI.
 func (m *Mod) Update(*module.Context, module.Tick) error {
+	if m.background.Load() != nil {
+		return nil
+	}
 	if m.startupPluginsPending && host.HasEnteredForeground() {
 		m.startupPluginsPending = false
 		m.startSavedPlugins()
 	}
 	m.drainResults()
 	m.pollHost()
+	if mobileHost() {
+		m.openRequestedReply()
+		if !m.noticesAsked && m.hostPoll == 0 && m.active.cancel != nil {
+			m.noticesAsked = true
+			m.hostPoll = host.Issue(host.KindNotificationPermission, "")
+		}
+	}
 	if m.updates.startupPending && !m.loadingDir && !m.startupPluginsPending {
 		m.checkUpdate()
 	}
@@ -224,34 +247,31 @@ func (m *Mod) Update(*module.Context, module.Tick) error {
 }
 
 func (m *Mod) drainResults() {
-	refreshAnswer := false
 	for {
 		select {
-		case result := <-m.results:
-			if result.chat != nil && (result.chat.deleted || result.completionID != result.chat.completionID) {
-				continue
-			}
-			if result.chat == m.active && !m.scrollTranscript {
-				m.scrollTranscript = m.transcriptAtBottom()
-			}
+		case result := <-m.replies:
 			m.applyResult(result)
-			refreshAnswer = refreshAnswer || result.chat == m.active && (result.kind == "delta" || result.kind == "round-start")
+		case result := <-m.results:
+			m.flushReplies()
+			m.applyResult(result)
 		default:
-			if refreshAnswer {
-				m.renderAnswer(m.active)
-			}
+			m.flushReplies()
 			return
 		}
 	}
 }
 
 func (m *Mod) submit(result workerResult) {
+	queue := m.results
+	if result.chat != nil {
+		queue = m.replies
+	}
 	select {
-	case m.results <- result:
+	case queue <- result:
 	case <-m.closed:
 		return
 	}
-	if m.wake != nil {
+	if m.wake != nil && m.background.Load() == nil {
 		m.wake()
 	}
 }
@@ -319,13 +339,14 @@ func (m *Mod) refreshImageProvider() {
 // --- events ---------------------------------------------------------------
 
 func (m *Mod) OnMessage(_ *module.Context, msg module.Message) error {
-	if msg.Topic != module.InputTopic {
+	if m.background.Load() != nil || msg.Topic != module.InputTopic {
 		return nil
 	}
 	event, ok := msg.Value[module.Input]()
 	if !ok {
 		return module.ErrType
 	}
+	m.flushReplies()
 	m.handle(event)
 	return nil
 }

@@ -43,7 +43,7 @@ func (m *Mod) cancelOverlayExit() {
 // fixed updates can run before the first frame of the transition is drawn.
 func (m *Mod) FrameUpdate(c *module.Context, _ module.Tick) error {
 	exit := m.closing
-	if exit == nil {
+	if m.background.Load() != nil || exit == nil {
 		return nil
 	}
 	clock, _ := c.Content().Resource[*scene.Time]()

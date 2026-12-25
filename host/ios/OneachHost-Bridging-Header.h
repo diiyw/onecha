@@ -3,6 +3,9 @@
 #include "../libonix.h"
 
 void OnixHostDidEnterForeground(void);
+uint64_t OnixHostSetBackground(int background);
+char *OnixHostNextReply(uint64_t token);
+void OnixHostOpenReply(const char *id);
 int OnixHostImageTouch(int start, int count, float x, float y, float x2, float y2);
 void OnixHostSetTimeZone(const char *identifier, int offsetSeconds);
 uint64_t OnixHostCommand(void);

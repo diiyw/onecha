@@ -25,68 +25,143 @@ func (m *Mod) applyResult(result workerResult) {
 		m.finishUpdateCheck(result.update, result.err)
 	case "update-open":
 		m.finishUpdate(result.err)
-	case "round-start":
-		chat := result.chat
-		entry := &chat.Messages[chat.answer]
-		chat.roundStart = len(entry.Parts)
-		entry.Parts = append(entry.Parts, messagePart{kind: partReasoning, thinking: true})
-	case "retry-start":
-		m.restartRound(result.chat)
-	case "compaction":
-		m.applyCompaction(result.chat, result.compaction)
-	case "retry-confirmation":
-		if result.retry.ctx.Err() != nil {
-			return
-		}
-		chat := result.chat
-		chat.retry = result.retry
-		chat.Messages[chat.answer].finishReasoning()
-		m.renderAnswer(chat)
-		if chat == m.active {
-			m.updateComposer()
-		}
-	case "delta":
-		m.applyDelta(result)
-	case "done":
-		m.applyDone(result)
-	case "tool-start":
-		chat := result.chat
-		entry := &chat.Messages[chat.answer]
-		entry.finishReasoning()
-		entry.Parts = append(entry.Parts, messagePart{
-			kind: partTool,
-			tool: result.activity,
-		})
-		m.renderAnswer(chat)
-	case "tool-done":
-		chat := result.chat
-		m.updateToolActivity(chat, result.toolStatus, result.text)
-		if chat.approval != nil {
-			chat.approval = nil
-			if chat == m.active {
-				m.updateComposer()
-			}
-		}
 	case "plugin-tools":
 		m.applyPluginTools(result)
 	case "plugin", "plugin-ready":
 		m.applyPlugin(result)
 	case "models":
 		m.applyModelList(result)
+	default:
+		m.applyReply(result)
+		if result.kind != "delta" && result.kind != "round-start" {
+			m.flushReplies()
+		}
+	}
+}
+
+// Only the visible answer needs a view update. Even a long stream or several
+// retries while the display is off leave at most one redraw pending.
+type replyChanges struct {
+	answer, composer bool
+	reset, notice    bool
+	resetFrom        int
+	finished         []*conversation
+	generated        []generatedImage
+	saveErr          error
+}
+
+// applyReply updates the conversation and its history file without touching
+// Onix, textures or native controls. Exactly one consumer owns it at a time.
+// It reports a successful, persisted completion for the notification host.
+func (m *Mod) applyReply(result workerResult) bool {
+	chat := result.chat
+	if chat == nil || chat.deleted || result.completionID != chat.completionID || result.kind == "done" && chat.cancel == nil {
+		return false
+	}
+	changes := &m.replyUI
+	active := chat == m.active
+	changes.answer = changes.answer || active
+	switch result.kind {
+	case "round-start":
+		entry := &chat.Messages[chat.answer]
+		chat.roundStart = len(entry.Parts)
+		entry.Parts = append(entry.Parts, messagePart{kind: partReasoning, thinking: true})
+	case "retry-start":
+		if active && !changes.reset {
+			changes.reset, changes.resetFrom = true, chat.roundStart
+		}
+		m.restartRound(chat)
+	case "compaction":
+		m.applyCompaction(chat, result.compaction)
+	case "retry-confirmation":
+		if result.retry.ctx.Err() == nil {
+			changes.composer = changes.composer || active
+			chat.retry = result.retry
+			chat.Messages[chat.answer].finishReasoning()
+		}
+	case "delta":
+		m.applyDelta(result)
+	case "done":
+		m.applyDone(result)
+		err := m.store.saveChat(chat)
+		if err != nil {
+			changes.saveErr = err
+		}
+		changes.finished = append(changes.finished, chat)
+		if active {
+			changes.composer = true
+			changes.notice = result.err != nil
+			changes.generated = result.generated
+		}
+		return err == nil && result.err == nil && !result.stopped
+	case "tool-start":
+		entry := &chat.Messages[chat.answer]
+		entry.finishReasoning()
+		entry.Parts = append(entry.Parts, messagePart{kind: partTool, tool: result.activity})
+	case "tool-done":
+		chat.updateToolActivity(result.toolStatus, result.text)
+		if chat.approval != nil {
+			changes.composer = changes.composer || active
+			chat.approval = nil
+		}
 	case "approval":
 		if result.approval.ctx.Err() != nil {
-			return
+			return false
 		}
 		if m.settings.AllowAllTools {
 			result.approval.reply <- true
-			return
+			return false
 		}
-		result.chat.approval = result.approval
-		m.updateToolActivity(result.chat, toolWaiting, "")
-		if result.chat == m.active {
+		changes.composer = changes.composer || active
+		chat.approval = result.approval
+		chat.updateToolActivity(toolWaiting, "")
+	}
+	return false
+}
+
+// flushReplies runs on the Onix thread before accepting more input. Keep the
+// existing message rows, editor and scroll position across a background run.
+func (m *Mod) flushReplies() {
+	changes := &m.replyUI
+	if !changes.answer && len(changes.finished) == 0 {
+		return
+	}
+	if changes.answer {
+		chat := m.active
+		m.scrollTranscript = m.scrollTranscript || m.transcriptAtBottom()
+		if changes.reset && m.answerView != nil {
+			m.trimAnswer(changes.resetFrom)
+		}
+		m.renderAnswer(chat)
+		if chat.cancel == nil {
+			entry := chat.Messages[chat.answer]
+			if entry.ImageMode && m.answerView != nil {
+				for _, file := range changes.generated {
+					m.images.setPreview(strings.TrimPrefix(file.ThumbURL, thumbPrefix), file.preview)
+				}
+				m.renderGeneratedImages(m.answerView, entry, false)
+			}
+			if changes.notice {
+				i := len(chat.Messages) - 1
+				m.appendMessage(chat.Messages[i], i, false)
+			}
+			m.answerView = nil
+		}
+		if changes.composer {
 			m.updateComposer()
 		}
 	}
+	if changes.saveErr != nil {
+		m.historyError(m.tr("history.saveFailed", changes.saveErr))
+	}
+	if m.drawerPage == drawerHistory {
+		for _, chat := range changes.finished {
+			if preview, ok := m.document.FindByID("history-preview-" + chat.id); ok {
+				preview.SetText(chat.historyPreview(m.settings.Language))
+			}
+		}
+	}
+	*changes = replyChanges{}
 }
 
 func (m *Mod) applyCompaction(chat *conversation, status compactionStatus) {
@@ -98,7 +173,6 @@ func (m *Mod) applyCompaction(chat *conversation, status compactionStatus) {
 		part.text = string(status)
 		entry.Parts = append(entry.Parts, messagePart{kind: partReasoning, thinking: true})
 	}
-	m.renderAnswer(chat)
 }
 
 func (m *Mod) restartRound(chat *conversation) {
@@ -113,39 +187,38 @@ func (m *Mod) restartRound(chat *conversation) {
 	clear(entry.Parts[len(kept):])
 	chat.roundStart = len(kept)
 	entry.Parts = append(kept, messagePart{kind: partReasoning, thinking: true})
-	if chat == m.active && m.answerView != nil {
-		v := m.answerView
-		start = min(start, len(v.parts))
-		for _, part := range v.parts[start:] {
-			delete(m.compactionViews, part.row)
-			part.row.Remove()
-			if part.reasoning != nil {
-				delete(m.reasoningViews, part.reasoning.id)
-			}
+}
+
+func (m *Mod) trimAnswer(start int) {
+	v := m.answerView
+	start = min(start, len(v.parts))
+	for _, part := range v.parts[start:] {
+		delete(m.compactionViews, part.row)
+		part.row.Remove()
+		if part.reasoning != nil {
+			delete(m.reasoningViews, part.reasoning.id)
 		}
-		clear(v.parts[start:])
-		v.parts = v.parts[:start]
-		// Drop groups created by the discarded attempt and reopen the last
-		// retained group if its separating text was rolled back.
-		for len(v.groups) > 1 && v.lastGroup().start >= start {
-			group := v.lastGroup()
-			group.row.Remove()
-			delete(m.toolGroups, group.id)
-			v.groups = v.groups[:len(v.groups)-1]
-		}
-		if group := v.lastGroup(); group != nil && group.closedAt >= start {
-			group.closedAt = -1
-		}
-		m.renderAnswer(chat)
+	}
+	clear(v.parts[start:])
+	v.parts = v.parts[:start]
+	// Drop groups created by the discarded attempt and reopen the last
+	// retained group if its separating text was rolled back.
+	for len(v.groups) > 1 && v.lastGroup().start >= start {
+		group := v.lastGroup()
+		group.row.Remove()
+		delete(m.toolGroups, group.id)
+		v.groups = v.groups[:len(v.groups)-1]
+	}
+	if group := v.lastGroup(); group != nil && group.closedAt >= start {
+		group.closedAt = -1
 	}
 }
 
 // Calls execute serially within a turn, so status updates belong to the last call.
-func (m *Mod) updateToolActivity(chat *conversation, status toolStatus, output string) {
+func (chat *conversation) updateToolActivity(status toolStatus, output string) {
 	activity := &chat.Messages[chat.answer].lastPart().tool
 	activity.Status = status
 	activity.Output = output
-	m.renderAnswer(chat)
 }
 
 func (m *Mod) applyDelta(result workerResult) {
@@ -217,33 +290,16 @@ func (m *Mod) applyDone(result workerResult) {
 	if entry.ImageMode {
 		for _, file := range result.generated {
 			entry.Files = append(entry.Files, file.attachment)
-			if chat == m.active {
-				m.images.setPreview(strings.TrimPrefix(file.ThumbURL, thumbPrefix), file.preview)
-			}
 		}
 		if result.text != "" {
 			entry.Parts = append(entry.Parts, messagePart{kind: partText, text: result.text})
-		}
-		if chat == m.active && m.answerView != nil {
-			m.renderGeneratedImages(m.answerView, *entry, false)
 		}
 	}
 	if result.stopped && entry.plainText() == "" {
 		entry.Parts = append(entry.Parts, messagePart{kind: partText, text: m.tr("chat.stopped")})
 	}
-	m.renderAnswer(chat)
 	if result.err != nil {
-		m.chatNotice(chat, m.tr("chat.failed", result.err))
-	}
-	if chat == m.active {
-		m.answerView = nil
-		m.updateComposer()
-	}
-	m.saveChat(chat)
-	if m.drawerPage == drawerHistory {
-		if preview, ok := m.document.FindByID("history-preview-" + chat.id); ok {
-			preview.SetText(chat.historyPreview(m.settings.Language))
-		}
+		chat.Messages = append(chat.Messages, message{Role: "system", Text: m.tr("chat.failed", result.err)})
 	}
 }
 

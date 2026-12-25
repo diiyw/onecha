@@ -13,7 +13,6 @@ final class OnixMetalView: UIView, UITextViewDelegate {
 
     private var displayLink: CADisplayLink?
     private var started = false
-    private var reportedForeground = false
     private var surfaceInstalled = false
     private let textView = KeyboardTextView()
     private var textEditInteraction: UIInteraction?
@@ -48,6 +47,7 @@ final class OnixMetalView: UIView, UITextViewDelegate {
         metalLayer.pixelFormat = .bgra8Unorm
         metalLayer.framebufferOnly = true
         let link = CADisplayLink(target: self, selector: #selector(drawFrame))
+        link.isPaused = true
         link.add(to: .main, forMode: .common)
         displayLink = link
         textView.delegate = self
@@ -92,16 +92,12 @@ final class OnixMetalView: UIView, UITextViewDelegate {
         }
     }
 
+    func setActive(_ active: Bool) {
+        displayLink?.isPaused = !active
+    }
+
     @objc private func drawFrame() {
-        guard started, surfaceInstalled, let window else { return }
-        if !reportedForeground {
-            let active = window.windowScene.map { $0.activationState == .foregroundActive }
-                ?? (UIApplication.shared.applicationState == .active)
-            if active {
-                reportedForeground = true
-                OnixHostDidEnterForeground()
-            }
-        }
+        guard started, surfaceInstalled, window != nil else { return }
         OnixUpdate()
         syncTextInput()
         OneachHost.shared.sync()

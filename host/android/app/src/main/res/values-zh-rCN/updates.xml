@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="update_permission_required">允许 Oneach 安装应用，即可继续更新。</string>
+    <string name="reply_channel">后台会话</string>
+    <string name="reply_running">正在生成回复…</string>
+    <string name="reply_done_channel">会话完成提醒</string>
+    <string name="reply_done">回复已完成，点击查看。</string>
 </resources>

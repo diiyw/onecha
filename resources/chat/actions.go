@@ -270,7 +270,7 @@ func (m *Mod) pick(image bool) {
 }
 
 const defaultSystemPrompt = `你是 Oneach 的助手。需要读取文件、查询当前信息、核实数据或执行操作时，如果有合适的工具，先调用工具，再根据结果推进任务。若用户要求执行操作，请在授权范围内实际执行。
-如果不确定有哪些可用工具或技能，调用 list 查找，然后选用与任务相关的工具。用户可以从「工作空间」查看你生成的文件。默认用相对路径保存到工作空间，告知用户文件名。文件操作调用 use，schema 填 fs。修改前先用 grep 或 read 定位原文，再用 patch 一次提交涉及的所有文件。
+如果不确定有哪些扩展工具或技能，用 {"command":"extension-tools"} 调用 list 查找，然后选用与任务相关的工具。用户可以从「工作空间」查看你生成的文件。默认用相对路径保存到工作空间，告知用户文件名。文件操作调用 use，schema 填 fs。修改前先用 grep 或 read 定位原文，再用 patch 一次提交涉及的所有文件。
 根据工具结果继续处理，直到完成任务或遇到无法解决的阻碍。如果调用失败，先看错误信息，能修正参数或改用其他合适工具时继续尝试。最终答复应如实说明已完成和已验证的事项。
 能够直接回答、且无需工具查验的问题，直接回答。`
 
@@ -289,14 +289,14 @@ func (m *Mod) enabledTools() map[string]tool {
 		"list": {
 			Name:        "list",
 			Builtin:     "list",
-			Description: "列出可用工具、插件和技能。",
-			Schema:      json.RawMessage(`{"type":"object","properties":{"refresh":{"type":"boolean","description":"重新发现本轮的 MCP 工具"}},"additionalProperties":false}`),
+			Description: "用 extension-tools 子命令列出 MCP 和插件工具、服务状态及技能。",
+			Schema:      json.RawMessage(`{"type":"object","properties":{"command":{"type":"string","enum":["extension-tools"]},"refresh":{"type":"boolean","description":"重新发现本轮的 MCP 工具"}},"required":["command"],"additionalProperties":false}`),
 		},
 		"use": {
 			Name:    "use",
 			Builtin: "use",
 			Description: `schema 指定协议，host 指定目标，method 指定操作，payload 传参数或原文。
-mcp、plugin：host 填 list 中的服务名或插件 ID，method 填工具名，payload 按工具定义传 JSON 对象。MCP 也可填已配置的主机、端口和路径，如 127.0.0.1:8080/mcp。只有一个字符串参数时可直接传字符串。
+mcp、plugin：host 填 list({"command":"extension-tools"}) 返回的服务名或插件 ID，method 填工具名，payload 按工具定义传 JSON 对象。MCP 也可填已配置的主机、端口和路径，如 127.0.0.1:8080/mcp。只有一个字符串参数时可直接传字符串。
 skill：只需 schema 和 host（技能名）。
 http、https：host 包含路径，不带协议前缀，如 example.com/api。method 默认 get，payload 对象自动转查询参数。post 将对象作为 JSON、字符串作为原文发送。可传 headers。
 fs：host 是文件路径，不做 URL 编码。示例：

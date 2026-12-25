@@ -59,12 +59,54 @@ func TestToolLabels(t *testing.T) {
 		{use, `{"uri":"fs://grep?file=note.txt&keyword=test"}`, "搜索文件内容"},
 		{use, `{"uri":"fs://patch?diff=..."}`, "编辑文件"},
 		{use, `{"uri":"skill://review"}`, "技能 · review"},
-		{tool{Builtin: "list", Name: "list"}, `{}`, "工具列表"},
-		{tool{Builtin: "list", Name: "list"}, `{"refresh":true}`, "刷新工具列表"},
+		{tool{Builtin: "list", Name: "list"}, `{"command":"extension-tools"}`, "扩展工具列表"},
+		{tool{Builtin: "list", Name: "list"}, `{"command":"extension-tools","refresh":true}`, "刷新扩展工具列表"},
 		{use, `{}`, "资源调用"},
 	} {
 		if got := r.toolLabel(tc.entry, json.RawMessage(tc.args)).text(chinese); got != tc.want {
 			t.Errorf("tool %s with %s: label = %q, want %q", tc.entry.Name, tc.args, got, tc.want)
+		}
+	}
+}
+
+func TestListExtensionTools(t *testing.T) {
+	active := newMCPPlugin("demo", "https://demo.test/mcp", true)
+	disabled := newMCPPlugin("offline", "https://offline.test/mcp", false)
+	get := tool{
+		Server: active.Name, URL: active.MCPURL, Name: "get", Description: "Get an item",
+		Schema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"integer"}}}`),
+	}
+	m := Mod{
+		settings: Settings{Plugins: []Plugin{active, disabled}},
+		pluginDiscoveries: map[string]pluginDiscovery{
+			active.key(): {tools: []tool{get}},
+		},
+	}
+	r := m.toolRuntime()
+	defer r.close()
+	for _, args := range []string{`{}`, `{"refresh":true}`, `{"command":"unknown"}`, `{"command":"extension-tools","refresh":"true"}`} {
+		if _, err := callTool(t, r, "list", json.RawMessage(args)); err == nil {
+			t.Errorf("list accepted %s", args)
+		}
+	}
+	got, err := callTool(t, r, "list", json.RawMessage(`{"command":"extension-tools"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"demo__get", `{"schema":"mcp","host":"demo","method":"get"}`, get.Description, string(get.Schema),
+		"demo  已启用", "offline  已停用",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q from list:\n%s", want, got)
+		}
+	}
+	for name, entry := range r.tools {
+		if entry.Builtin == "" {
+			continue
+		}
+		if strings.Contains(got, "- "+name+"  ") || strings.Contains(got, entry.Description) || strings.Contains(got, string(entry.Schema)) {
+			t.Errorf("list included builtin %s:\n%s", name, got)
 		}
 	}
 }
@@ -212,7 +254,7 @@ func TestExecutablePluginPackage(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(dir, "example.php")); err != nil || string(data) != "updated" {
 		t.Fatal(string(data), err)
 	}
-	list, err := callTool(t, r, "list", map[string]bool{})
+	list, err := callTool(t, r, "list", json.RawMessage(`{"command":"extension-tools"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,8 +270,8 @@ func TestExecutablePluginPackage(t *testing.T) {
 	if err := checkPluginCommands([]Plugin{p}); err != nil {
 		t.Fatalf("removed builtin still reserved: %v", err)
 	}
-	for _, name := range []string{"use", "shell", "list"} {
-		p.Script.Definitions = []pluginDefinition{{Path: []string{name}}}
+	for _, name := range []string{"use", "shell", "list", "list extension-tools"} {
+		p.Script.Definitions = []pluginDefinition{{Path: strings.Fields(name)}}
 		if err := checkPluginCommands([]Plugin{p}); err == nil {
 			t.Fatalf("builtin %s command replaced", name)
 		}
@@ -266,7 +308,7 @@ func TestListThenCallAcrossModelRounds(t *testing.T) {
 		requests++
 		switch requests {
 		case 1, 2:
-			name, args := "list", `{}`
+			name, args := "list", `{"command":"extension-tools"}`
 			if requests == 2 {
 				if !bytes.Contains(body, []byte(`{\"schema\":\"skill\",\"host\":\"testing\"}`)) {
 					t.Error("missing listing in followup")
@@ -342,7 +384,7 @@ func TestMCPResourceTransports(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			r := (&Mod{settings: Settings{Plugins: []Plugin{newMCPPlugin("demo", endpoint, true)}}}).toolRuntime()
 			defer r.close()
-			list, err := callTool(t, r, "list", map[string]bool{"refresh": true})
+			list, err := callTool(t, r, "list", json.RawMessage(`{"command":"extension-tools","refresh":true}`))
 			if err != nil || !strings.Contains(list, `{"schema":"mcp","host":"demo","method":"lookup"}`) {
 				t.Fatalf("%s %v", list, err)
 			}

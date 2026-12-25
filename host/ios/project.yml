@@ -44,4 +44,5 @@ targets:
       - sdk: Metal.framework
       - sdk: QuartzCore.framework
       - sdk: Security.framework
+      - sdk: UserNotifications.framework
       - sdk: WebKit.framework

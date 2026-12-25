@@ -44,17 +44,17 @@ func TestFSProtocol(t *testing.T) {
 	if _, ok := r.tools["edit"]; ok {
 		t.Fatal("edit is still advertised")
 	}
-	list := r.list()
-	if strings.Contains(list+defaultSystemPrompt, "file://") || strings.Contains(list, "oldText") {
+	usage := r.tools["use"].Description
+	if strings.Contains(usage+defaultSystemPrompt, "file://") || strings.Contains(usage, "oldText") {
 		t.Fatal("obsolete file instructions")
 	}
 	for _, op := range []string{"stat", "read", "grep", "patch"} {
-		if !strings.Contains(list, `"method":"`+op+`"`) {
-			t.Fatalf("missing %s from list", op)
+		if !strings.Contains(usage, `"method":"`+op+`"`) {
+			t.Fatalf("missing %s from use description", op)
 		}
 	}
 	for _, op := range []string{"create", "write", "move", "delete"} {
-		if strings.Contains(list+defaultSystemPrompt, `"method":"`+op+`"`) {
+		if strings.Contains(usage+defaultSystemPrompt, `"method":"`+op+`"`) {
 			t.Fatalf("obsolete command %s", op)
 		}
 	}

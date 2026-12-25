@@ -70,7 +70,8 @@ func (m *Mod) resolveToolApproval(chat *conversation, allowed bool) {
 	}
 	chat.approval = nil
 	if allowed && a.ctx.Err() == nil {
-		m.updateToolActivity(chat, toolRunning, "")
+		chat.updateToolActivity(toolRunning, "")
+		m.renderAnswer(chat)
 	}
 	a.reply <- allowed
 	if chat == m.active {

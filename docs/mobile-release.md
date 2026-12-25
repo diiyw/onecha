@@ -46,6 +46,16 @@ Release 构建使用 R8 移除未使用的代码和资源。当前原生桥接�
 - 企业分发或 Ad Hoc 分发可设置 `IOS_OTA_ENABLED=true`，让工作流同时生成安装清单。设备需要满足描述文件和 Apple 分发条件。[Apple 无线分发文档](https://support.apple.com/guide/deployment/distribute-proprietary-in-house-apps-depce7cefc4d/web)
 - 如果通过 App Store 或 TestFlight 分发，设置 `IOS_UPDATE_URL` 为对应的 HTTPS 链接。应用优先打开该链接，提交 App Store Connect 仍通过现有分发流程完成。
 
+## 会话在后台运行
+
+发送消息后切到其他应用或锁屏，Oneach 会继续接收文字和图片、处理工具结果，并在每条回复完成时保存到历史记录。后台暂停画面刷新、输入同步和工作空间刷新，回到应用后再显示最新内容。工具审批沿用当前设置，需要手动确认的操作会等待用户处理。
+
+Android 通过带静默通知的[数据同步前台服务](https://developer.android.com/develop/background-work/services/fgs/service-types#data-sync)接收回复。iOS 申请[有限的后台执行时间](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time)。回到前台，或所有会话都已结束、正在等待确认时，应用会释放后台运行资源。系统挂起或终止应用可能中断尚未完成的回复。
+
+首次发送消息时，应用会按需申请通知权限。允许后，每个在后台成功生成并保存了回复的会话都会单独发出完成提醒。点击提醒可打开对应会话并滚动到最新回复。通知不包含聊天内容。停止、失败或仍需确认的会话不会发出完成提醒。
+
+拒绝通知权限不影响接收和保存回复。可以随时在系统设置中为 Oneach 开启通知。横幅和声音由系统通知设置控制。
+
 ## 应用内更新
 
 正式版每次启动时在后台检查一次更新。发现新版本后，Oneach 会在聊天空闲时或进入「关于」页时弹窗提示。选择「稍后」后，本次运行不会再次弹出同一版本的提示。左上角菜单、设置、关于和更新按钮会保留红点，方便稍后更新。确认已是最新版或没有可用版本后，红点消失。

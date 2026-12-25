@@ -2,4 +2,8 @@
 <resources>
     <string name="app_name">Oneach</string>
     <string name="update_permission_required">Allow Oneach to install apps to continue updating.</string>
+    <string name="reply_channel">Background replies</string>
+    <string name="reply_running">Generating a reply…</string>
+    <string name="reply_done_channel">Completed replies</string>
+    <string name="reply_done">Your reply is ready. Tap to view it.</string>
 </resources>

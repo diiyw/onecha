@@ -9,6 +9,9 @@ int OnixHostTextEditValue(uint16_t *buffer, int capacity);
 void OnixHostSetWindowInsets(float top, float keyboard);
 void OnixHostSetTimeZone(const char *identifier, int offsetSeconds);
 int OnixHostLightTheme(void);
+uint64_t OnixHostSetBackground(int background);
+char *OnixHostNextReply(uint64_t token);
+void OnixHostOpenReply(const char *id);
 int OnixHostImageTouch(int start, int count, float x, float y, float x2, float y2);
 int OnixHostCommandText(char *buffer, int capacity);
 void OnixHostComplete(uint64_t sequence, int status, const char *text, const char *data, int length);
@@ -24,6 +27,33 @@ static char *onix_host_string(JNIEnv *env, jstring value) {
 	char *copy = strdup(chars);
 	(*env)->ReleaseStringUTFChars(env, value, chars);
 	return copy;
+}
+
+JNIEXPORT jlong JNICALL
+__JNI_PACKAGE_PREFIX__OneachNative_setBackground(JNIEnv *env, jclass clazz, jboolean background) {
+	(void)env;
+	(void)clazz;
+	return (jlong)OnixHostSetBackground(background);
+}
+
+JNIEXPORT jstring JNICALL
+__JNI_PACKAGE_PREFIX__OneachNative_nextReply(JNIEnv *env, jclass clazz, jlong token) {
+	(void)clazz;
+	char *id = OnixHostNextReply((uint64_t)token);
+	if (id == NULL) return NULL;
+	jstring value = (*env)->NewStringUTF(env, id);
+	free(id);
+	return value;
+}
+
+JNIEXPORT void JNICALL
+__JNI_PACKAGE_PREFIX__OneachNative_openReply(JNIEnv *env, jclass clazz, jstring value) {
+	(void)clazz;
+	char *id = onix_host_string(env, value);
+	if (id != NULL) {
+		OnixHostOpenReply(id);
+		free(id);
+	}
 }
 
 JNIEXPORT jlong JNICALL

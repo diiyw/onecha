@@ -226,7 +226,7 @@ func (r *toolRuntime) lookup(req useRequest) (tool, error) {
 		found = &entry
 	}
 	if found == nil {
-		return tool{}, fmt.Errorf("未找到工具 %s / %s，请调用 list 查看可用工具", req.Host, req.Method)
+		return tool{}, fmt.Errorf(`未找到工具 %s / %s，请调用 list({"command":"extension-tools"}) 查看可用扩展工具`, req.Host, req.Method)
 	}
 	return *found, nil
 }
@@ -247,7 +247,7 @@ func (r *toolRuntime) call(ctx context.Context, t tool, args json.RawMessage) (s
 		if input.Refresh {
 			r.refreshMCP(ctx)
 		}
-		return r.list(), ctx.Err()
+		return r.listExtensionTools(), ctx.Err()
 	case "use":
 		req, err := parseUse(args)
 		if err != nil {
@@ -443,20 +443,27 @@ func formatResource(data []byte) string {
 	return text
 }
 
-func (r *toolRuntime) list() string {
+func (r *toolRuntime) listExtensionTools() string {
 	var b strings.Builder
-	b.WriteString("可调用的工具（函数名、说明和参数）\n")
+	b.WriteString("扩展工具（函数名、说明和参数）\n")
 	for _, name := range slices.Sorted(maps.Keys(r.tools)) {
 		t := r.tools[name]
+		if t.Builtin != "" {
+			continue
+		}
 		description := t.Description
 		if t.Server != "" {
 			description = strings.TrimSpace(useExample("mcp", t.Server, t.Name) + " " + description)
 		}
 		fmt.Fprintf(&b, "- %s  %s  %s\n", name, description, t.Schema)
 	}
-	b.WriteString("\nMCP / 插件\n")
+	b.WriteString("\nMCP / 插件服务状态\n")
 	for _, p := range r.plugins {
-		fmt.Fprintf(&b, "- %s  %s\n", p.Name, r.status[p.key()])
+		status := r.status[p.key()]
+		if status == "" {
+			status = "已启用"
+		}
+		fmt.Fprintf(&b, "- %s  %s\n", p.Name, status)
 	}
 	b.WriteString("\n技能库\n")
 	for _, name := range slices.Sorted(maps.Keys(r.skills())) {
@@ -465,12 +472,9 @@ func (r *toolRuntime) list() string {
 	if mobileHost() {
 		b.WriteString("\n当前平台的 MCP 连接使用 Streamable HTTP。")
 	}
-	if !shellAvailable() {
-		b.WriteString("\n当前平台没有可用的本机 shell。")
-	}
 	return strings.TrimSpace(b.String())
 }
 
 func builtinCommandNames() map[string]struct{} {
-	return map[string]struct{}{"list": {}, "use": {}, "shell": {}}
+	return map[string]struct{}{"list": {}, "list extension-tools": {}, "use": {}, "shell": {}}
 }

@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import UniformTypeIdentifiers
+import UserNotifications
 
 /// OneachHost polls commands queued by the Go runtime and answers them. Go
 /// never calls into Swift, so every call here is a plain poll from the main
@@ -17,6 +18,7 @@ final class OneachHost: NSObject, UIDocumentPickerDelegate {
 	private static let kindCopyText: UInt64 = 9
 	private static let kindOpenWorkspace: UInt64 = 10
 	private static let kindExportFile: UInt64 = 11
+	private static let kindNotificationPermission: UInt64 = 13
 
 	private static let maxPickBytes = 16 * 1024 * 1024
 	private static let keychainService = "oneach.secrets"
@@ -90,6 +92,9 @@ final class OneachHost: NSObject, UIDocumentPickerDelegate {
 			UIApplication.shared.open(url) { opened in
 				Self.complete(sequence, status: opened ? 0 : 1, text: opened ? "" : "Could not open the update URL")
 			}
+		case Self.kindNotificationPermission:
+			UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+			Self.complete(sequence, status: 0, text: "")
 		case Self.kindCopyText:
 			guard let data = Data(base64Encoded: Self.commandText()),
 			      let text = String(data: data, encoding: .utf8) else {

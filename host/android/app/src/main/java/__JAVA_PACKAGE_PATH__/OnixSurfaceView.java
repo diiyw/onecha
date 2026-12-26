@@ -50,7 +50,7 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
     private boolean started;
     private boolean surfaceReady;
     private boolean resumed;
-    private boolean frameScheduled;
+    private boolean rendering;
     private final WindowInsetsControllerCompat systemBars;
     private boolean lightStatusBar;
     private int topInset;
@@ -164,21 +164,19 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
             NativeBridge.resize(width, height);
         }
         insetsChanged = true;
-        scheduleFrame();
+        syncFrameLoop();
     }
 
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
         surfaceReady = false;
-        frameScheduled = false;
-        Choreographer.getInstance().removeFrameCallback(this);
+        syncFrameLoop();
         NativeBridge.surfaceDestroyed();
     }
 
     @Override
     public void doFrame(long frameTimeNanos) {
-        frameScheduled = false;
-        if (!resumed || !surfaceReady || !started) {
+        if (!rendering) {
             return;
         }
         if (insetsChanged) {
@@ -187,7 +185,9 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
             insetsChanged = false;
         }
         NativeBridge.update();
-        boolean light = OneachNative.isLightTheme();
+        int flags = OneachNative.frameFlags();
+        ReplyService.sync(getContext(), (flags & OneachNative.REPLY_WORKING) != 0);
+        boolean light = (flags & OneachNative.LIGHT_THEME) != 0;
         if (light != lightStatusBar) {
             systemBars.setAppearanceLightStatusBars(light);
             lightStatusBar = light;
@@ -200,7 +200,7 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
         if (currentInputConnection != null) {
             currentInputConnection.syncSelection();
         }
-        scheduleFrame();
+        Choreographer.getInstance().postFrameCallback(this);
     }
 
     void setWindowInsets(int top, int keyboard) {
@@ -212,7 +212,7 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
 
     public void onResume() {
         resumed = true;
-        scheduleFrame();
+        syncFrameLoop();
     }
 
     public void onPause() {
@@ -223,16 +223,23 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
         finishTextEditMenu();
         mouseInput.release();
         resumed = false;
-        frameScheduled = false;
-        Choreographer.getInstance().removeFrameCallback(this);
+        syncFrameLoop();
     }
 
-    private void scheduleFrame() {
-        if (!resumed || !surfaceReady || frameScheduled) {
-            return;
+    // The surface can disappear before onPause or return after onResume.
+    // Keep Go's background reader in charge until frames can drain replies.
+    private void syncFrameLoop() {
+        boolean ready = resumed && surfaceReady && started;
+        if (rendering == ready) return;
+        rendering = ready;
+        if (ready) {
+            OneachNative.setBackground(false);
+            ReplyService.resume(getContext());
+            Choreographer.getInstance().postFrameCallback(this);
+        } else {
+            Choreographer.getInstance().removeFrameCallback(this);
+            ReplyService.pause(getContext(), OneachNative.setBackground(true));
         }
-        frameScheduled = true;
-        Choreographer.getInstance().postFrameCallback(this);
     }
 
     float resolveDevicePixelRatio(int surfaceWidth, int surfaceHeight) {

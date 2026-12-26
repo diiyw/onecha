@@ -86,6 +86,7 @@ func (m *Mod) sendUserMessage(user message, edit *messageEditor) {
 	ctx, cancel := context.WithCancel(context.Background())
 	chat.cancel = cancel
 	chat.completionID++
+	host.SetReplyWorking(true)
 	completionID := chat.completionID
 	report := func(result workerResult) {
 		result.chat = chat

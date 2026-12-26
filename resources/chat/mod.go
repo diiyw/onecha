@@ -185,6 +185,7 @@ func (m *Mod) Destroy(*module.Context) error {
 		mobileChat = nil
 	}
 	m.stopBackground()
+	host.SetReplyWorking(false)
 	m.stopImageGesture()
 	m.clearSelection()
 	close(m.closed)

@@ -57,6 +57,7 @@ func (m *Mod) confirmRetry(ctx context.Context, err error, report func(workerRes
 func (m *Mod) resolveRetry(chat *conversation, retry bool) {
 	if r := chat.retry; r != nil {
 		chat.retry = nil
+		m.syncReplyStatus()
 		r.reply <- retry
 		m.updateComposer()
 	}

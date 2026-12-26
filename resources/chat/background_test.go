@@ -12,7 +12,17 @@ import (
 	"time"
 
 	"github.com/onix-engine/onix/module"
+
+	"github.com/diiyw/oneach/resources/chat/host"
 )
+
+func checkReplyService(t *testing.T, want bool) {
+	t.Helper()
+	const replyWorking = 2 // OneachNative.REPLY_WORKING
+	if got := host.FrameFlags()&replyWorking != 0; got != want {
+		t.Fatalf("Android reply service requested = %v, want %v", got, want)
+	}
+}
 
 func waitForIdle(t *testing.T, completed <-chan string, want ...string) {
 	t.Helper()
@@ -61,13 +71,16 @@ func TestBackgroundStreamSavesWithoutFrames(t *testing.T) {
 	})
 	var wakes atomic.Int32
 	m.wake = func() { wakes.Add(1) }
+	checkReplyService(t, false)
 	m.send()
+	checkReplyService(t, true)
 	before, _ := transcript.Serialize()
 	idle := m.enterBackground()
 	close(start)
 	var uiJob bool
 	m.submit(workerResult{kind: "file", fileDone: func() { uiJob = true }})
 	waitForIdle(t, idle, chat.id)
+	checkReplyService(t, false)
 	if err := m.Update(nil, module.Tick{}); err != nil {
 		t.Fatal(err)
 	}
@@ -110,6 +123,7 @@ func TestBackgroundApprovalAndRetry(t *testing.T) {
 	m.submit(workerResult{chat: other, kind: "delta", text: "another chat"})
 	m.submit(workerResult{chat: other, kind: "done"})
 	waitForIdle(t, idle, other.id)
+	checkReplyService(t, false)
 	m.stopBackground()
 	if chat.approval != a || len(a.reply) != 0 || other.cancel != nil {
 		t.Fatal("approval was bypassed or idle was signalled while another chat was running")
@@ -124,9 +138,33 @@ func TestBackgroundApprovalAndRetry(t *testing.T) {
 	}
 	m.stopBackground()
 	m.resolveToolApproval(chat, true)
+	checkReplyService(t, true)
 	if !<-a.reply {
 		t.Fatal("approval lost on resume")
 	}
+}
+
+func TestReplyServiceTracksAllForegroundTurns(t *testing.T) {
+	m, _ := newStreamingChat(t)
+	chat := m.active
+	chat.id = "active"
+	other := &conversation{id: "other", Messages: []message{{Role: "assistant"}}, cancel: func() {}}
+	m.chats = []*conversation{chat, other}
+	r := &retryConfirmation{ctx: t.Context(), err: errors.New("temporary failure"), reply: make(chan bool, 1)}
+	m.applyResult(workerResult{kind: "retry-confirmation", chat: chat, retry: r})
+	checkReplyService(t, true) // The other conversation still needs the service.
+	m.deleteChat(other.id)
+	checkReplyService(t, false)
+	m.resolveRetry(chat, true)
+	checkReplyService(t, true)
+	m.applyResult(workerResult{kind: "tool-start", chat: chat, activity: toolActivity{Status: toolRunning}})
+	a := &toolApproval{ctx: t.Context(), reply: make(chan bool, 1)}
+	m.applyResult(workerResult{kind: "approval", chat: chat, approval: a})
+	checkReplyService(t, false)
+	m.applyResult(workerResult{kind: "tool-done", chat: chat, toolStatus: toolFailed})
+	checkReplyService(t, true)
+	m.applyResult(workerResult{kind: "done", chat: chat, stopped: true})
+	checkReplyService(t, false)
 }
 
 func TestBackgroundAllowAllAndStaleReplies(t *testing.T) {
@@ -177,6 +215,7 @@ func TestBackgroundImageAndRapidResume(t *testing.T) {
 		}
 		m.stopBackground()
 		waitForIdle(t, idle)
+		checkReplyService(t, true)
 	}
 	data := testImage(t)
 	file := generatedImage{

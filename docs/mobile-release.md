@@ -50,7 +50,9 @@ Release 构建使用 R8 移除未使用的代码和资源。当前原生桥接�
 
 发送消息后切到其他应用或锁屏，Oneach 会继续接收文字和图片、处理工具结果，并在每条回复完成时保存到历史记录。后台暂停画面刷新、输入同步和工作空间刷新，回到应用后再显示最新内容。工具审批沿用当前设置，需要手动确认的操作会等待用户处理。
 
-Android 通过带静默通知的[数据同步前台服务](https://developer.android.com/develop/background-work/services/fgs/service-types#data-sync)接收回复。iOS 申请[有限的后台执行时间](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time)。回到前台，或所有会话都已结束、正在等待确认时，应用会释放后台运行资源。系统挂起或终止应用可能中断尚未完成的回复。
+Android 在发送消息时就[启动数据同步前台服务](https://developer.android.com/develop/background-work/services/fgs/launch)，系统可能显示静默的「正在生成回复」通知。多个会话共用一个服务，切到桌面或其他应用再返回时会继续使用它。所有会话都已结束或等待用户确认时，服务自动停止。
+
+Android 仅在后台仍有会话执行时申请 [CPU 唤醒锁](https://developer.android.com/develop/background-work/background-tasks/awake/wakelock/best-practices)，每次进入后台最多持有 5 分钟。返回前台或服务结束时会提前释放。唤醒锁到期不会取消请求。iOS 申请[有限的后台执行时间](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time)。如果系统限制后台运行、挂起或终止应用，未完成的回复仍可能中断。
 
 首次发送消息时，应用会按需申请通知权限。允许后，每个在后台成功生成并保存了回复的会话都会单独发出完成提醒。点击提醒可打开对应会话并滚动到最新回复。通知不包含聊天内容。停止、失败或仍需确认的会话不会发出完成提醒。
 

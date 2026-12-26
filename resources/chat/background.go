@@ -1,5 +1,7 @@
 package chat
 
+import "github.com/diiyw/oneach/resources/chat/host"
+
 // Mobile lifecycle callbacks and Onix frames are serialized on the native
 // main thread. Workers only read the atomic background pointer in submit.
 var mobileChat *Mod
@@ -20,7 +22,7 @@ func (m *Mod) enterBackground() <-chan string {
 	m.cancelSelectionPress()
 	run := &backgroundRun{stop: make(chan struct{}), stopped: make(chan struct{})}
 	m.background.Store(run)
-	pending, working := m.replyStatus()
+	pending, working := m.syncReplyStatus()
 	if pending == 0 {
 		close(run.stopped)
 		return nil
@@ -34,7 +36,9 @@ func (m *Mod) enterBackground() <-chan string {
 	return run.completed
 }
 
-func (m *Mod) replyStatus() (pending int, working bool) {
+// Recompute only on a change of execution state, never per frame or delta.
+// A different conversation may still be running while this one waits.
+func (m *Mod) syncReplyStatus() (pending int, working bool) {
 	for _, chat := range m.chats {
 		if chat.cancel == nil {
 			continue
@@ -44,7 +48,17 @@ func (m *Mod) replyStatus() (pending int, working bool) {
 			working = true
 		}
 	}
+	host.SetReplyWorking(working)
 	return pending, working
+}
+
+func (r *workerResult) changesReplyStatus() bool {
+	switch r.kind {
+	case "done", "approval", "retry-confirmation", "tool-done":
+		// A timed-out tool can clear a pending approval without a tap.
+		return true
+	}
+	return false
 }
 
 func (m *Mod) consumeReplies(run *backgroundRun) {
@@ -63,9 +77,8 @@ func (m *Mod) consumeReplies(run *backgroundRun) {
 			if m.applyReply(result) && completed != nil {
 				completed <- result.chat.id
 			}
-			switch result.kind {
-			case "done", "approval", "retry-confirmation":
-				pending, working := m.replyStatus()
+			if result.changesReplyStatus() {
+				pending, working := m.syncReplyStatus()
 				if !working && completed != nil {
 					close(completed)
 					completed = nil

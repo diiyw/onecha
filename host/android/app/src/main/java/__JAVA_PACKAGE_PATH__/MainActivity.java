@@ -78,7 +78,6 @@ public final class MainActivity extends Activity {
         super.onResume();
         registerReceiver(timeZoneChanges, new IntentFilter(Intent.ACTION_TIMEZONE_CHANGED));
         syncTimeZone();
-        OneachNative.setBackground(false);
         surfaceView.onResume();
     }
 
@@ -86,10 +85,6 @@ public final class MainActivity extends Activity {
 	protected void onPause() {
         unregisterReceiver(timeZoneChanges);
         surfaceView.onPause();
-        long token = OneachNative.setBackground(true);
-        if (token != 0) {
-            ReplyService.start(this, token);
-        }
 		super.onPause();
 	}
 

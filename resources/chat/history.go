@@ -601,6 +601,7 @@ func (m *Mod) deleteChat(id string) {
 	if chat.cancel != nil {
 		chat.cancel()
 		chat.cancel = nil
+		m.syncReplyStatus()
 	}
 	for i, c := range m.chats {
 		if c == chat {

@@ -8,7 +8,9 @@ public final class OneachNative {
 	static native String textEditValue();
 	static native void setWindowInsets(float top, float keyboard);
 	static native void setTimeZone(String identifier, int offsetSeconds);
-	static native boolean isLightTheme();
+	static final int LIGHT_THEME = 1;
+	static final int REPLY_WORKING = 2;
+	static native int frameFlags();
 	static native long setBackground(boolean background);
 	static native String nextReply(long token);
 	static native void openReply(String id);

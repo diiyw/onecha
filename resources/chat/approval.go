@@ -69,6 +69,7 @@ func (m *Mod) resolveToolApproval(chat *conversation, allowed bool) {
 		return
 	}
 	chat.approval = nil
+	m.syncReplyStatus()
 	if allowed && a.ctx.Err() == nil {
 		chat.updateToolActivity(toolRunning, "")
 		m.renderAnswer(chat)

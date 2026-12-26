@@ -33,6 +33,9 @@ func (m *Mod) applyResult(result workerResult) {
 		m.applyModelList(result)
 	default:
 		m.applyReply(result)
+		if result.changesReplyStatus() {
+			m.syncReplyStatus()
+		}
 		if result.kind != "delta" && result.kind != "round-start" {
 			m.flushReplies()
 		}

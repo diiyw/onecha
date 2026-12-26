@@ -37,9 +37,26 @@ var ErrUnavailable = errors.New("host: native bridge is unavailable")
 
 var enteredForeground atomic.Bool
 var lightTheme atomic.Bool
+var replyWorking atomic.Bool
 
 // SetLightTheme lets the Android host choose contrasting status bar icons.
 func SetLightTheme(light bool) { lightTheme.Store(light) }
+
+// SetReplyWorking tells Android when a user-initiated transfer needs a service.
+func SetReplyWorking(working bool) { replyWorking.Store(working) }
+
+// FrameFlags shares one JNI read for both values, independent of pending commands.
+// Keep the bits in sync with OneachNative.java.
+func FrameFlags() int {
+	var flags int
+	if lightTheme.Load() {
+		flags |= 1
+	}
+	if replyWorking.Load() {
+		flags |= 2
+	}
+	return flags
+}
 
 // HasEnteredForeground reports whether the iOS host has become active.
 func HasEnteredForeground() bool { return enteredForeground.Load() }

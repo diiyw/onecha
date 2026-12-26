@@ -8,7 +8,7 @@ int OnixHostTextEditFlags(void);
 int OnixHostTextEditValue(uint16_t *buffer, int capacity);
 void OnixHostSetWindowInsets(float top, float keyboard);
 void OnixHostSetTimeZone(const char *identifier, int offsetSeconds);
-int OnixHostLightTheme(void);
+int OnixHostFrameFlags(void);
 uint64_t OnixHostSetBackground(int background);
 char *OnixHostNextReply(uint64_t token);
 void OnixHostOpenReply(const char *id);
@@ -85,11 +85,11 @@ __JNI_PACKAGE_PREFIX__OneachNative_imageTouch(JNIEnv *env, jclass clazz, jboolea
 	return OnixHostImageTouch(start, count, x, y, x2, y2) ? JNI_TRUE : JNI_FALSE;
 }
 
-JNIEXPORT jboolean JNICALL
-__JNI_PACKAGE_PREFIX__OneachNative_isLightTheme(JNIEnv *env, jclass clazz) {
+JNIEXPORT jint JNICALL
+__JNI_PACKAGE_PREFIX__OneachNative_frameFlags(JNIEnv *env, jclass clazz) {
 	(void)env;
 	(void)clazz;
-	return OnixHostLightTheme() ? JNI_TRUE : JNI_FALSE;
+	return (jint)OnixHostFrameFlags();
 }
 
 JNIEXPORT void JNICALL

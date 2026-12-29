@@ -15,18 +15,25 @@ import (
 )
 
 type workspaceView struct {
-	root, dir           string
-	fromChat            bool
-	attachment          *attachment
-	entries             []os.FileInfo
-	shown               int
-	selected            os.FileInfo
-	preview             *workspacePreview
-	canvas              imageCanvas
-	raw, busy           bool
-	menuTrigger, form   string
-	modified, nextCheck time.Time
-	zone                host.TimeZone
+	root, dir             string
+	fromChat, fromHistory bool
+	allEntries            []os.FileInfo
+	query                 string
+	tiles                 *workspaceTiles
+	attachment            *attachment
+	entries               []os.FileInfo
+	shown                 int
+	selected              os.FileInfo
+	marked                map[string]os.FileInfo
+	press                 *workspacePress
+	ignoreClick           string
+	preview               *workspacePreview
+	web                   *workspaceWebView
+	canvas                imageCanvas
+	raw, busy, fullscreen bool
+	menuTrigger, form     string
+	modified, nextCheck   time.Time
+	zone                  host.TimeZone
 }
 
 func (m *Mod) openWorkspace() {
@@ -36,6 +43,11 @@ func (m *Mod) openWorkspace() {
 }
 
 func (m *Mod) clearWorkspacePreview() {
+	m.workspace.cancelPress()
+	m.node("ws-delete-items").Clear()
+	m.closeWorkspaceWebView()
+	m.workspace.fullscreen = false
+	m.workspace.preview = nil
 	m.resetImageCanvas()
 	m.node("ws-image").RemoveAttribute("src")
 	m.images.forget("workspace")
@@ -59,47 +71,55 @@ func (m *Mod) workspaceError(err error) {
 
 func (m *Mod) browseWorkspace(dir string) {
 	w := m.workspace
+	query := ""
+	if w.dir == dir && w.form == "" && !w.fromChat {
+		query = w.query
+	}
+	m.clearWorkspaceTiles()
 	m.clearWorkspacePreview()
 	*w = workspaceView{dir: dir, zone: host.SystemTimeZone()}
 	m.node("ws-list").Clear()
 	m.workspaceStatus("")
-	m.renderWorkspace()
+	m.setFormField("ws-search", query)
 	root, err := m.workspaceDir()
 	if err == nil {
 		w.root = root
 		if stat, e := os.Stat(filepath.Join(root, dir)); e == nil {
 			w.modified = stat.ModTime()
 		}
-		w.entries, err = listWorkspace(root, dir)
+		w.allEntries, err = listWorkspace(root, dir)
 	}
-	m.node("ws-empty").SetHidden(err != nil || len(w.entries) > 0)
+	m.renderWorkspace()
+	m.node("ws-empty").SetHidden(err != nil || len(w.allEntries) > 0)
 	m.node("ws-load").SetHidden(true)
-	m.node("ws-reveal").SetHidden(err != nil || mobileHost() && len(m.settings.FileRoots) > 0)
-	path := filepath.Join(root, dir)
-	if mobileHost() && len(m.settings.FileRoots) == 0 {
-		path = filepath.Join("Oneach", dir)
-		if runtime.GOOS == "ios" {
-			path = filepath.Join("Oneach", "Workspace", dir)
-		}
+	m.node("ws-reveal").SetHidden(err != nil || mobileHost() && (len(m.settings.FileRoots) > 0 && m.settings.ActiveProject == "" || runtime.GOOS == "android" && m.settings.ActiveProject != ""))
+	p, _ := m.settings.project(m.settings.ActiveProject)
+	path := p.Name
+	if dir != "." {
+		path += "  /  " + filepath.ToSlash(dir)
 	}
 	m.node("ws-path").SetText(path)
+	m.node("ws-path").SetAttribute("title", filepath.Join(root, dir))
 	if err != nil {
 		m.workspaceError(err)
 		return
 	}
-	m.appendWorkspaceEntries()
+	m.filterWorkspace(query)
 }
 
 // Recheck the directory when returning from Files or receiving a tool result.
 // Leave previews, confirmations and unsaved input alone.
 func (m *Mod) refreshWorkspace() {
 	w := m.workspace
+	m.syncWorkspaceWebView()
+	m.startWorkspaceTiles()
 	if w.imageVisible() {
 		m.updateImageCanvas()
 	}
 	if w == nil || w.busy || w.attachment != nil {
 		return
 	}
+	m.updateWorkspacePress()
 	if w.menuTrigger != "" {
 		m.positionWorkspaceMenu()
 	}
@@ -111,13 +131,16 @@ func (m *Mod) refreshWorkspace() {
 	if zone := host.SystemTimeZone(); zone != w.zone {
 		w.zone = zone
 		for i, entry := range w.entries[:w.shown] {
+			if !m.settings.WorkspaceList {
+				break
+			}
 			m.node("ws-meta-" + strconv.Itoa(i)).SetText(workspaceDetails(entry, zone))
 		}
 		if w.preview != nil {
 			m.node("ws-info").SetText(workspaceDetails(w.preview.info, zone))
 		}
 	}
-	if w.menuTrigger != "" || w.fromChat || w.preview != nil || w.form != "" || w.root == "" {
+	if w.marked != nil || w.press != nil || w.menuTrigger != "" || w.fromChat || w.preview != nil || w.form != "" || w.root == "" {
 		return
 	}
 	info, err := os.Stat(filepath.Join(w.root, w.dir))
@@ -147,19 +170,41 @@ func workspaceDetails(info os.FileInfo, zone host.TimeZone) string {
 	return fmt.Sprintf("%.*f %s  ·  %s", digits, size, unit, date)
 }
 
+func (m *Mod) workspaceEntryIcon(entry os.FileInfo) string {
+	glyph := "file"
+	if entry.IsDir() {
+		glyph = "folder"
+	} else {
+		switch strings.ToLower(filepath.Ext(entry.Name())) {
+		case ".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".apng", ".gif", ".webp", ".svg", ".bmp", ".tif", ".tiff":
+			glyph = "model-image"
+		case ".md", ".markdown", ".mdown", ".htm", ".html":
+			glyph = "model-text"
+		case ".pdf":
+			glyph = "model-pdf"
+		}
+		if glyph != "file" && m.settings.LightTheme {
+			glyph += "-light"
+		}
+	}
+	return iconPrefix + glyph
+}
+
 func (m *Mod) appendWorkspaceEntries() {
 	w := m.workspace
 	list := m.node("ws-list")
 	limit := min(w.shown+80, len(w.entries))
+	container := list
 	for ; w.shown < limit; w.shown++ {
 		entry := w.entries[w.shown]
 		suffix := strconv.Itoa(w.shown)
 		row := m.template("tpl-ws-row").Clone()
-		row.RemoveAttribute("id")
+		row.SetAttribute("id", "ws-row-"+suffix)
 		row.SetHidden(false)
 		button := m.child(row, "ws-entry")
 		button.SetAttribute("id", "ws-entry-"+suffix)
 		button.SetAttribute("aria-label", entry.Name())
+		m.child(row, "ws-mark").SetAttribute("id", "ws-mark-"+suffix)
 		more := m.child(row, "ws-more")
 		more.SetAttribute("id", "ws-more-"+suffix)
 		more.SetAttribute("aria-label", m.tr("workspace.optionsFor", entry.Name()))
@@ -170,25 +215,33 @@ func (m *Mod) appendWorkspaceEntries() {
 		details.SetAttribute("id", "ws-meta-"+suffix)
 		details.SetText(workspaceDetails(entry, w.zone))
 		icon := m.child(row, "ws-icon")
-		icon.RemoveAttribute("id")
-		glyph := "file"
-		if entry.IsDir() {
-			glyph = "folder"
-		} else {
-			switch strings.ToLower(filepath.Ext(entry.Name())) {
-			case ".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".apng", ".gif", ".webp", ".svg", ".bmp", ".tif", ".tiff":
-				glyph = "model-image"
-			case ".md", ".markdown", ".mdown":
-				glyph = "model-text"
-			case ".pdf":
-				glyph = "model-pdf"
+		icon.SetAttribute("id", "ws-glyph-"+suffix)
+		icon.SetAttribute("src", m.workspaceEntryIcon(entry))
+		excerpt := m.child(row, "ws-excerpt")
+		excerpt.SetAttribute("id", "ws-excerpt-"+suffix)
+		if !m.settings.WorkspaceList {
+			if w.shown%2 == 0 {
+				container = m.template("tpl-ws-pair").Clone()
+				container.RemoveAttribute("id")
+				container.SetHidden(false)
+				list.Append(container)
 			}
-			if glyph != "file" && m.settings.LightTheme {
-				glyph += "-light"
+			row.SetAttribute("class", "ws-row ws-tile "+tileStyle(entry))
+			if !entry.IsDir() {
+				ext := strings.ToUpper(strings.TrimPrefix(filepath.Ext(entry.Name()), "."))
+				size, _, _ := strings.Cut(workspaceDetails(entry, w.zone), "  ·  ")
+				if ext != "" {
+					size = historyExcerpt(ext, 6) + "  ·  " + size
+				}
+				details.SetText(size)
+			} else {
+				details.SetText(m.tr("project.folder"))
 			}
 		}
-		icon.SetAttribute("src", iconPrefix+glyph)
-		list.Append(row)
+		container.Append(row)
+		if w.marked != nil {
+			m.renderWorkspaceMark(w.shown)
+		}
 	}
 	m.node("ws-load").SetHidden(limit == len(w.entries))
 }
@@ -207,6 +260,29 @@ func (m *Mod) renderWorkspace() {
 	form := w.form != ""
 	preview := w.preview != nil && !form
 	list := !preview && !form && !w.fromChat
+	showHTML := preview && w.preview.html != "" && !w.raw
+	w.fullscreen = w.fullscreen && showHTML
+	m.projectPanel(list)
+	if w.fullscreen {
+		m.node("drawer").SetAttribute("class", "web-fullscreen")
+	}
+	m.node("ws-safe-area").SetHidden(!w.fullscreen)
+	m.node("ws-fullscreen").SetHidden(!showHTML)
+	if showHTML {
+		icon, label := "expand", "workspace.fullscreen"
+		if w.fullscreen {
+			icon, label = "collapse", "workspace.exitFullscreen"
+		}
+		if m.settings.LightTheme {
+			icon += "-light"
+		}
+		m.node("ws-fullscreen-icon").SetAttribute("src", iconPrefix+icon)
+		m.node("ws-fullscreen").SetAttribute("aria-label", m.tr(label))
+	}
+	m.node("ws-view").SetHidden(!list)
+	m.node("ws-title").SetHidden(list)
+	m.node("ws-filter").SetHidden(!list)
+	m.node("ws-order").SetHidden(!list)
 	m.resetListScroll("ws-scroll")
 	title := m.tr("workspace.title")
 	if w.attachment != nil {
@@ -218,20 +294,27 @@ func (m *Mod) renderWorkspace() {
 	}
 	m.node("ws-title").SetText(title)
 	m.node("ws-refresh").SetHidden(!list)
-	m.node("ws-options").SetHidden(!preview || w.attachment != nil)
-	m.node("ws-info").SetHidden(w.attachment != nil)
-	m.node("ws-footer").SetHidden(w.attachment != nil)
+	m.node("ws-options").SetHidden(!preview || w.attachment != nil || w.fullscreen)
+	m.node("ws-info").SetHidden(w.attachment != nil || w.fullscreen)
+	m.node("ws-footer").SetHidden(w.attachment != nil || w.fullscreen)
 	m.node("ws-browser").SetHidden(!list)
 	m.node("ws-preview").SetHidden(!preview)
 	m.node("ws-form").SetHidden(!form)
 	m.node("ws-tools").SetHidden(!list)
+	m.node("ws-batch-tools").SetHidden(true)
+	m.node("ws-select-all").SetHidden(true)
+	if list {
+		m.renderSelectionBar()
+	}
 	m.node("ws-file-tools").SetHidden(!preview || w.attachment != nil)
 	m.node("ws-form-tools").SetHidden(!form)
 	showImage := preview && w.preview.pixels != nil && !w.raw
+	m.node("ws-html").SetHidden(!showHTML)
+	m.node("ws-web-loading").SetHidden(!showHTML || w.web != nil && w.web.ready.Load())
 	m.node("ws-canvas").SetHidden(!showImage)
 	m.node("ws-zoom").SetHidden(!showImage)
-	if showImage {
-		m.node("ws-scroll").SetAttribute("class", "settings-form-scroll image-view")
+	if showImage || showHTML {
+		m.node("ws-scroll").SetAttribute("class", "settings-form-scroll fixed-view")
 	} else {
 		m.node("ws-scroll").SetAttribute("class", "settings-form-scroll")
 	}
@@ -241,9 +324,9 @@ func (m *Mod) renderWorkspace() {
 		md := w.attachment == nil && w.selectedMarkdown()
 		svg := w.attachment == nil && w.selectedSVG()
 		m.node("ws-image").SetHidden(!img || w.raw)
-		m.node("ws-text").SetHidden((img || md) && !w.raw)
+		m.node("ws-text").SetHidden(showHTML || (img || md) && !w.raw)
 		m.node("ws-markdown").SetHidden(!md || w.raw)
-		m.node("ws-toggle").SetHidden(!md && !svg)
+		m.node("ws-toggle").SetHidden(!md && !svg && w.preview.html == "")
 		m.node("ws-pdf").SetHidden(!md)
 		m.node("ws-jpg").SetHidden(!svg)
 		m.node("ws-edit").SetHidden(img && !svg)
@@ -253,6 +336,7 @@ func (m *Mod) renderWorkspace() {
 		}
 		m.node("ws-toggle").SetText(label)
 	}
+	m.syncWorkspaceWebView()
 }
 
 func (m *Mod) openWorkspaceMenu(trigger string) {
@@ -262,11 +346,17 @@ func (m *Mod) openWorkspaceMenu(trigger string) {
 	m.node(trigger).SetAttribute("aria-expanded", "true")
 	dir := w.selected.IsDir()
 	m.node("ws-copy").SetHidden(dir)
+	m.node("ws-project-copy").SetHidden(dir || !m.hasOtherProject())
 	m.node("ws-menu-pdf").SetHidden(!w.selectedMarkdown())
 	m.node("ws-menu-jpg").SetHidden(!w.selectedSVG())
 	m.node("ws-download").SetHidden(dir || runtime.GOOS != "android")
 	m.node("ws-export").SetHidden(dir)
 	menu := m.node("ws-menu")
+	if !mobileHost() && w.web != nil && !w.raw {
+		menu.SetAttribute("data-docked", "")
+	} else {
+		menu.RemoveAttribute("data-docked")
+	}
 	menu.SetAttribute("aria-label", m.tr("workspace.optionsFor", w.selected.Name()))
 	menu.SetHidden(false)
 	m.node("ws-menu-scrim").SetHidden(false)
@@ -277,6 +367,7 @@ func (m *Mod) openWorkspaceMenu(trigger string) {
 		return
 	}
 	m.positionWorkspaceMenu()
+	m.syncWorkspaceWebView()
 }
 
 func (m *Mod) positionWorkspaceMenu() {
@@ -314,6 +405,7 @@ func (m *Mod) closeWorkspaceMenu() {
 	w.menuTrigger = ""
 	m.node("ws-menu").SetHidden(true)
 	m.node("ws-menu-scrim").SetHidden(true)
+	m.syncWorkspaceWebView()
 }
 
 func (m *Mod) workspaceBack() {
@@ -327,16 +419,26 @@ func (m *Mod) workspaceBack() {
 	}
 	m.workspaceStatus("")
 	switch {
+	case w.fullscreen:
+		w.fullscreen = false
 	case w.form != "":
+		if w.form == "delete" {
+			m.node("ws-delete-items").Clear()
+		}
 		m.node("ws-editor").SetText("")
 		m.setFormField("ws-editor", "")
 		w.form = ""
+	case w.marked != nil:
+		m.clearWorkspaceSelection()
+		return
+	case w.fromHistory:
+		m.setDrawerPage(drawerHistory)
+		return
 	case w.fromChat:
 		m.setDrawerPage(drawerClosed)
 		return
 	case w.preview != nil:
 		m.clearWorkspacePreview()
-		w.preview = nil
 	case w.dir != ".":
 		m.browseWorkspace(filepath.Dir(w.dir))
 		return
@@ -406,16 +508,29 @@ func (m *Mod) previewWorkspaceFile(path string) {
 		}
 		m.renderWorkspace()
 	})
+	if htmlFile(path) {
+		m.workspaceStatus(m.tr("workspace.webLoading"))
+	}
 }
 
 func (m *Mod) workspaceClick(id string) {
 	w := m.workspace
+	if id != "" && w.ignoreClick == id {
+		w.ignoreClick = ""
+		return
+	}
+	if w.marked != nil && w.form == "" && !w.busy {
+		m.workspaceSelectionClick(id)
+		return
+	}
 	if w.busy {
 		return
 	}
 	if w.menuTrigger != "" {
 		m.closeWorkspaceMenu()
 		switch id {
+		case "ws-project-copy":
+			m.projectManager(nil, &projectCopy{root: w.root, source: filepath.Join(w.dir, w.selected.Name()), info: w.selected})
 		case "ws-export", "ws-download":
 			m.exportWorkspace(id == "ws-download")
 		case "ws-menu-pdf", "ws-menu-jpg":
@@ -426,6 +541,11 @@ func (m *Mod) workspaceClick(id string) {
 		return
 	}
 	switch id {
+	case "ws-fullscreen":
+		if w.preview != nil && w.preview.html != "" && !w.raw && w.form == "" {
+			w.fullscreen = !w.fullscreen
+			m.renderWorkspace()
+		}
 	case "ws-zoom-in", "ws-zoom-out", "ws-zoom-fit":
 		m.zoomWorkspaceImage(id)
 	case "ws-back", "ws-cancel":
@@ -440,6 +560,18 @@ func (m *Mod) workspaceClick(id string) {
 func (m *Mod) workspaceFileClick(id string) {
 	w := m.workspace
 	switch id {
+	case "ws-view":
+		next := m.settings
+		next.WorkspaceList = !next.WorkspaceList
+		if err := m.store.save(next); err != nil {
+			m.workspaceError(err)
+			return
+		}
+		m.settings = next
+		m.filterWorkspace(w.query)
+	case "ws-order":
+		m.filesRecent = !m.filesRecent
+		m.filterWorkspace(w.query)
 	case "ws-refresh":
 		m.browseWorkspace(w.dir)
 	case "ws-reveal":
@@ -463,8 +595,8 @@ func (m *Mod) workspaceFileClick(id string) {
 		m.confirmWorkspace()
 	default:
 		more := strings.HasPrefix(id, "ws-more-")
-		index, err := strconv.Atoi(strings.TrimPrefix(strings.TrimPrefix(id, "ws-entry-"), "ws-more-"))
-		if err != nil || index < 0 || index >= w.shown {
+		index, ok := w.rowIndex(id)
+		if !ok {
 			return
 		}
 		w.selected = w.entries[index]
@@ -505,7 +637,7 @@ func (m *Mod) workspaceForm(action string) {
 		body = w.preview.text
 		hint = w.selected.Name()
 	case "delete":
-		m.node("ws-question").SetText(m.tr("workspace.confirmDelete", w.selected.Name()))
+		m.renderDeleteConfirmation()
 		confirm.SetAttribute("class", "primary danger")
 		confirm.SetText(m.tr("delete"))
 	case "rename":
@@ -534,6 +666,10 @@ func (m *Mod) workspaceForm(action string) {
 func (m *Mod) confirmWorkspace() {
 	w := m.workspace
 	action, entry := w.form, w.selected
+	if action == "delete" && w.marked != nil {
+		m.deleteMarkedEntries()
+		return
+	}
 	var source, dest string
 	if entry != nil {
 		source = filepath.Join(w.dir, entry.Name())

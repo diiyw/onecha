@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/diiyw/oneach/resources/chat/host"
 	"github.com/onix-engine/onix/input"
@@ -26,6 +27,7 @@ import (
 // Each conversation has its own file. Drafts, picked files and a running reply
 // stay with their conversation while the user browses another one.
 type conversation struct {
+	project      string
 	id           string
 	Updated      time.Time
 	Messages     []message
@@ -72,6 +74,7 @@ func historyExcerpt(text string, limit int) string {
 // Each timeline part gets a JSONL record in display order and shares the ID
 // of its parent message.
 type chatRecord struct {
+	Project      string         `json:"project,omitempty"`
 	Resource     bool           `json:"resource,omitempty"`
 	Type         string         `json:"type"`
 	Version      int            `json:"version,omitempty"`
@@ -175,6 +178,7 @@ func (s *store) loadChat(id, path string) (*conversation, error) {
 				return nil, appError("error.historyVersion", line)
 			}
 			version = record.Version
+			chat.project = record.Project
 			chat.Updated = record.Updated
 			chat.draft = record.Draft
 			chat.pending = record.PendingFiles
@@ -262,7 +266,7 @@ func legacyToolNotice(text string) (toolActivity, bool) {
 
 func (chat *conversation) writeRecords(encoder *json.Encoder) error {
 	record := chatRecord{
-		Type: "meta", Version: chatHistoryVersion, Updated: chat.Updated,
+		Type: "meta", Project: chat.project, Version: chatHistoryVersion, Updated: chat.Updated,
 		Draft: chat.draft, PendingFiles: chat.pending, Summary: chat.summary,
 	}
 	if err := encoder.Encode(&record); err != nil {
@@ -349,7 +353,7 @@ func (m *Mod) saveChat(chat *conversation) {
 func (m *Mod) recordTurn(chat *conversation) {
 	if chat.id == "" {
 		chat.id = rand.Text()
-		m.blank = &conversation{}
+		m.blank = &conversation{project: chat.project}
 	} else {
 		for i, c := range m.chats {
 			if chat == c {
@@ -364,7 +368,7 @@ func (m *Mod) recordTurn(chat *conversation) {
 }
 
 func (m *Mod) clearHistoryRows() {
-	for _, group := range []string{"today", "yesterday", "earlier"} {
+	for _, group := range []string{"today", "yesterday", "earlier", "sorted"} {
 		m.node("history-" + group).SetHidden(true)
 		m.node("history-" + group + "-list").Clear()
 	}
@@ -397,13 +401,24 @@ func (m *Mod) renderHistory() {
 			m.historyError(m.tr("history.readFailed", err))
 		}
 	}
+	m.node("project-chat-count").SetText(strconv.Itoa(m.projectCount(m.settings.ActiveProject)))
 	m.resetHistorySwipe()
 	m.clearHistoryRows()
 	m.historyZone = host.SystemTimeZone()
 	m.historyDay = calendarDay(m.historyZone.Local(time.Now()))
 	query := m.historyQuery
 	found := false
-	for _, c := range m.chats {
+	chats := m.chats
+	m.node("project-order").SetText(m.tr("project.recent"))
+	if m.projects.reversed {
+		chats = slices.Clone(chats)
+		slices.Reverse(chats)
+		m.node("project-order").SetText(m.tr("project.oldest"))
+	}
+	for _, c := range chats {
+		if c.project != m.settings.ActiveProject {
+			continue
+		}
 		title := c.title(m.settings.Language)
 		if query != "" && !strings.Contains(strings.ToLower(title), query) && !c.matchesHistory(query) {
 			continue
@@ -421,6 +436,23 @@ func (m *Mod) renderHistory() {
 		preview.SetAttribute("id", "history-preview-"+c.id)
 		setMessageText(templates, preview, c.historyPreview(m.settings.Language))
 		m.child(row, "history-time").SetText(timestamp)
+		move := m.child(row, "history-move")
+		move.SetAttribute("id", "project-move-"+c.id)
+		move.SetAttribute("aria-label", m.tr("project.move"))
+		move.SetHidden(!m.hasOtherProject())
+		link := m.child(row, "history-link")
+		link.SetAttribute("id", "project-link-"+c.id)
+		label := m.child(row, "history-link-name")
+		label.RemoveAttribute("id")
+		file, _ := historyFile(c)
+		if file != "" {
+			label.SetText(filepath.Base(file))
+			link.SetAttribute("aria-label", file)
+		}
+		link.SetHidden(file == "")
+		if file != "" {
+			row.SetAttribute("data-file", "true")
+		}
 		deleteID := "history-delete-" + c.id
 		open.SetAttribute("aria-controls", deleteID)
 		remove := m.child(row, "history-delete")
@@ -432,11 +464,15 @@ func (m *Mod) renderHistory() {
 			open.SetAttribute("aria-current", "true")
 		}
 		row.SetHidden(false)
+		if m.projects.reversed {
+			group = "sorted"
+		}
 		m.node("history-" + group).SetHidden(false)
 		m.node("history-" + group + "-list").Append(row)
 	}
 	empty := m.node("history-empty")
 	empty.SetHidden(found)
+	m.node("history-start").SetHidden(found || query != "")
 	if query == "" {
 		empty.SetText(m.tr("history.empty"))
 	} else {
@@ -562,6 +598,7 @@ func (m *Mod) setHistorySwipeOffset(id string, offset float32) {
 	row := m.node("chat-" + id)
 	remove := m.node("history-delete-" + id)
 	remove.SetHidden(offset == 0)
+	m.node("history-row-"+id).SetAttribute("data-swiping", strconv.FormatBool(offset > 0))
 	row.SetAttribute("aria-expanded", strconv.FormatBool(offset > 0 && m.historySwipe.openID == id))
 	if offset == 0 {
 		row.RemoveAttribute("style")
@@ -585,7 +622,7 @@ func (m *Mod) resetHistorySwipe() {
 func (m *Mod) deleteChat(id string) {
 	var chat *conversation
 	for _, c := range m.chats {
-		if c.id == id {
+		if c.id == id && c.project == m.settings.ActiveProject {
 			chat = c
 			break
 		}
@@ -652,5 +689,64 @@ func (m *Mod) renderTranscript() {
 		if live {
 			m.answerView = v
 		}
+	}
+}
+
+// Prefer the latest saved workspace artifact or the original embedded
+// attachment. A file name alone is not evidence that a workspace file exists.
+func historyFile(c *conversation) (string, *attachment) {
+	for i := len(c.Messages) - 1; i >= 0; i-- {
+		msg := &c.Messages[i]
+		if n := len(msg.Files); n > 0 {
+			file := &msg.Files[n-1]
+			return file.Name, file
+		}
+		for j := len(msg.Parts) - 1; j >= 0; j-- {
+			part := &msg.Parts[j]
+			if part.kind != partTool || part.tool.Status != toolComplete {
+				continue
+			}
+			switch part.tool.caption().Key {
+			case "tool.patchFiles", "tool.createFile", "tool.writeFile", "tool.editFile", "tool.moveFile":
+				for line := range strings.SplitSeq(part.tool.Output, "\n") {
+					path, ok := strings.CutPrefix(line, fileSavedPrefix)
+					if !ok {
+						path, ok = strings.CutPrefix(line, fileMovedPrefix)
+					}
+					if ok {
+						if name, err := workspaceTarget(".", path); err == nil {
+							return name, nil
+						}
+					}
+				}
+			}
+		}
+	}
+	return "", nil
+}
+
+func (m *Mod) openHistoryFile(c *conversation) {
+	name, file := historyFile(c)
+	if name == "" {
+		return
+	}
+	if file == nil {
+		m.openWorkspaceLink(name)
+	} else if file.Image {
+		m.openChatImage(*file)
+	} else {
+		m.setDrawerPage(drawerWorkspace)
+		w := &workspaceView{fromChat: true, attachment: file}
+		m.workspace = w
+		if len(file.Data) > maxResourceBytes || !utf8.Valid(file.Data) || bytes.IndexByte(file.Data, 0) >= 0 {
+			m.workspaceError(appError("workspace.noPreview"))
+		} else {
+			w.preview = &workspacePreview{text: string(file.Data)}
+			m.node("ws-text").SetText(w.preview.text)
+		}
+		m.renderWorkspace()
+	}
+	if m.workspace != nil {
+		m.workspace.fromHistory = true
 	}
 }

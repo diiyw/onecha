@@ -9,6 +9,8 @@ int OnixHostTextEditValue(uint16_t *buffer, int capacity);
 void OnixHostSetWindowInsets(float top, float keyboard);
 void OnixHostSetTimeZone(const char *identifier, int offsetSeconds);
 int OnixHostFrameFlags(void);
+void OnixHostWorkspaceBack(void);
+int OnixHostWebMenu(float *out);
 uint64_t OnixHostSetBackground(int background);
 char *OnixHostNextReply(uint64_t token);
 void OnixHostOpenReply(const char *id);
@@ -83,6 +85,22 @@ __JNI_PACKAGE_PREFIX__OneachNative_imageTouch(JNIEnv *env, jclass clazz, jboolea
 	(void)env;
 	(void)clazz;
 	return OnixHostImageTouch(start, count, x, y, x2, y2) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+__JNI_PACKAGE_PREFIX__OneachNative_webMenu(JNIEnv *env, jclass clazz, jfloatArray out) {
+	(void)clazz;
+	float rect[5];
+	if (!OnixHostWebMenu(rect)) return JNI_FALSE;
+	(*env)->SetFloatArrayRegion(env, out, 0, 5, rect);
+	return JNI_TRUE;
+}
+
+JNIEXPORT void JNICALL
+__JNI_PACKAGE_PREFIX__OneachNative_workspaceBack(JNIEnv *env, jclass clazz) {
+	(void)env;
+	(void)clazz;
+	OnixHostWorkspaceBack();
 }
 
 JNIEXPORT jint JNICALL

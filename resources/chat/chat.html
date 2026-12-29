@@ -70,9 +70,9 @@ button { cursor: pointer; padding: 0; }
 .disclosure-toggle .icon { width: 14px; height: 14px; flex: none; }
 .disclosure-toggle .chevron { width: 12px; height: 12px; }
 .disclosure-toggle[aria-expanded="true"] .chevron { transform: rotate(90deg); }
-.disclosure-toggle .spinner { animation: disclosure-spin 1s linear infinite; }
+.disclosure-toggle .spinner, #ws-web-loading .spinner { animation: disclosure-spin 1s linear infinite; }
 @keyframes disclosure-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .disclosure-toggle .spinner { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .disclosure-toggle .spinner, #ws-web-loading .spinner { animation: none; } }
 .reasoning-content { max-width: 100%; padding-bottom: 6px; color: #aab6cb; font-size: calc(1em - 2px); line-height: calc(1em + 7px); overflow-wrap: break-word; }
 .tool-group, .tool-group-content { width: 100%; }
 .tool-group-content { padding-left: 14px; }
@@ -278,7 +278,7 @@ button:disabled { opacity: .45; }
    button/input/select/textarea, so a div could never start a drag. */
 #drawer-grab { display: flex; align-items: center; justify-content: center; width: 100%; height: 26px; flex: none; border: 0; background-color: transparent; }
 #drawer-bar { display: block; width: 64px; height: 5px; border-radius: 3px; background-color: #3b4257; }
-.history-drawer #drawer-grab { position: absolute; top: 0; right: 0; width: 20px; height: 100%; }
+.history-drawer #drawer-grab { position: absolute; top: 0; right: 0; width: 17px; height: 100%; }
 .history-drawer #drawer-bar { display: none; }
 #drawer-head, #history-head, .drawer-heading { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
 #drawer h2 { margin: 0; font-size: 22px; line-height: 28px; letter-spacing: .3px; }
@@ -552,7 +552,7 @@ button:disabled { opacity: .45; }
 #app[data-theme="light"] .provider-model, #app[data-theme="light"] .settings-form-status,
 #app[data-theme="light"] .entry .name { color: #24344c; }
 #app[data-theme="light"] #approval-allow-all > span { color: #a74400; }
-#app[data-theme="light"] .chip, #app[data-theme="light"] .history-group-list, #app[data-theme="light"] .history-open, #app[data-theme="light"] #open-workspace,
+#app[data-theme="light"] .chip, #app[data-theme="light"] .history-open, #app[data-theme="light"] #open-workspace,
 #app[data-theme="light"] .settings-list, #app[data-theme="light"] .settings-fields, #app[data-theme="light"] .provider-model-panel,
 #app[data-theme="light"] .settings-tabs,
 #app[data-theme="light"] .provider-row, #app[data-theme="light"] .entry, #app[data-theme="light"] #open-plugin-form,
@@ -657,8 +657,19 @@ button:disabled { opacity: .45; }
 #ws-info { margin: 0 0 16px; }
 #ws-preview { padding: 0 6px 10px; overflow-wrap: anywhere; line-height: 1.65; }
 #ws-text { white-space: pre-wrap; }
-#ws-scroll.image-view { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
-#ws-scroll.image-view #ws-preview { display: flex; flex-direction: column; flex: 1; min-height: 0; padding-bottom: 0; }
+#ws-scroll.fixed-view { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
+#ws-scroll.fixed-view #ws-preview { display: flex; flex-direction: column; flex: 1; min-height: 0; padding-bottom: 0; }
+#ws-web-loading { display: flex; align-items: center; gap: 10px; font-size: 14px; color: #afbdd4; }
+#ws-web-loading .spinner { width: 21px; height: 21px; }
+#app[data-theme="light"] #ws-web-loading { color: #47618a; }
+#ws-html { display: flex; align-items: center; justify-content: center; flex: 1; min-height: 0; width: 100%; margin-bottom: 10px; }
+#drawer.web-fullscreen { height: 100%; padding: 0; border: 0; border-radius: 0; }
+.web-fullscreen #drawer-grab { display: none; }
+.web-fullscreen #workspace-page .drawer-heading { padding: 0 6px; margin: 0; }
+.web-fullscreen #workspace-page .drawer-icon-button { width: 44px; height: 44px; }
+#drawer.web-fullscreen #ws-title { font-size: 16px; }
+.web-fullscreen #ws-scroll, .web-fullscreen #ws-preview { padding: 0; }
+.web-fullscreen #ws-html { margin: 0; }
 #ws-canvas { display: block; position: relative; flex: 1; min-height: 0; width: 100%; overflow: hidden; border-radius: 12px; background-color: #0c1018; }
 #ws-image { display: block; position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 #ws-zoom { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 8px 0 2px; }
@@ -669,16 +680,28 @@ button:disabled { opacity: .45; }
 #ws-menu-scrim { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 1; border: 0; background-color: transparent; }
 #ws-menu { position: absolute; right: 14px; z-index: 2; width: 216px; max-width: calc(100% - 28px); max-height: calc(100% - 16px); overflow-y: auto; padding: 6px; border-radius: 16px; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
 #ws-menu .menu-item { height: 48px; }
+#ws-menu[data-docked] { display: flex; flex-wrap: wrap; width: calc(100% - 28px); max-height: 40%; }
+#ws-menu[data-docked] .menu-item { width: 50%; height: 44px; font-size: 14px; }
 #ws-menu .menu-item:focus-visible { outline: 2px solid #749aff; outline-offset: -2px; }
 #ws-delete { color: #ff999e; }
-#ws-question { margin: 12px 4px 18px; font-size: 16px; line-height: 24px; overflow-wrap: anywhere; }
+#ws-question { margin: 12px 4px 18px; }
+#ws-delete-title { font-size: 17px; font-weight: 600; line-height: 25px; }
+#ws-delete-warning { margin-top: 5px; font-size: 14px; line-height: 21px; color: #b4bfd2; }
+#ws-delete-items { margin-top: 18px; padding: 0 14px; background-color: #1b212d; border: 1px solid #2a3344; border-radius: 14px; }
+.ws-delete-item { display: flex; gap: 12px; align-items: center; min-height: 52px; padding: 12px 0; border-bottom: 1px solid #2d3646; }
+.ws-delete-item:last-child { border-bottom: 0; }
+.ws-delete-item .icon { width: 24px; height: 24px; flex: none; }
+.ws-delete-item span { flex: 1; min-width: 0; font-size: 15px; line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#app[data-theme="light"] #ws-delete-warning { color: #566782; }
+#app[data-theme="light"] #ws-delete-items { background-color: #f5f8fd; border-color: #dde5f0; }
+#app[data-theme="light"] .ws-delete-item { border-color: #dfe6f0; }
 #ws-editor { display: block; width: 100%; height: 190px; border: 1px solid #353d50; background-color: #12151c; padding: 10px; border-radius: 10px; font-size: 15px; line-height: 22px; overflow-y: auto; }
 #ws-hint { margin-top: 10px; }
 #ws-footer button { flex: 1; min-width: 0; padding: 0 3px; font-size: 14px; }
 #ws-footer .settings-form-actions { gap: 6px; }
 #ws-footer .ws-action, .ws-entry:hover, #workspace-page .drawer-icon-button:hover,
 #workspace-page .drawer-icon-button[aria-expanded="true"] { background-color: #232e46; border: 0; color: #d6e5ff; }
-#ws-confirm.danger { background-color: #b22e3e; background-image: none; }
+#ws-batch-delete.danger, #ws-confirm.danger { background-color: #b22e3e; background-image: none; }
 #app[data-theme="light"] #ws-location, #app[data-theme="light"] #ws-footer .ws-action, #app[data-theme="light"] .ws-entry:hover,
 #app[data-theme="light"] #workspace-page .drawer-icon-button:hover,
 #app[data-theme="light"] #workspace-page .drawer-icon-button[aria-expanded="true"] { color: #194aab; background-color: #e8f0fc; }
@@ -688,12 +711,141 @@ button:disabled { opacity: .45; }
 #app[data-theme="light"] #ws-menu { background-color: #fff; box-shadow: 0 8px 24px rgba(23, 44, 75, .18); }
 #app[data-theme="light"] #ws-delete { color: #b22e3e; }
 #app[data-theme="light"] #ws-editor { background-color: #fff; border-color: #aebcd0; }
+/* ---- project switcher, chat history and workspace ---- */
+#toolbar-project { max-width: 62%; height: 40px; padding: 0 12px; border: 0; border-radius: 12px; background-color: transparent; color: #a9bad7; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+#drawer.history-drawer { width: 93%; max-width: 400px; padding: 14px 17px 0; border-radius: 0 22px 22px 0; }
+#history-head { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 0; margin-bottom: 8px; }
+#project-switch { display: flex; align-items: center; width: 100%; height: 48px; gap: 9px; padding: 0 3px; background-color: transparent; border: 0; font-size: 21px; font-weight: 700; }
+#project-switch .icon { flex: none; width: 17px; height: 17px; }
+#project-switch .project-logo { width: 30px; height: 30px; }
+#project-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; }
+#project-tabs { display: flex; width: 100%; flex: none; height: 49px; border-radius: 14px; padding: 4px; background-color: #1c222f; }
+#project-tabs button { display: flex; flex: 1; align-items: center; justify-content: center; gap: 8px; min-width: 0; padding: 0; border: 0; height: 41px; background-color: transparent; color: #a6b0c6; border-radius: 11px; font-size: 14px; }
+#project-tabs span { pointer-events: none; }
+#project-tabs button[aria-pressed="true"] { color: #f0f5ff; background-color: #303a50; font-weight: 700; box-shadow: 0 1px 5px rgba(0,0,0,.14); }
+.project-count { font-size: 12px; color: #a6b0c6; }
+#history-head[data-compact="true"] { gap: 5px; margin-bottom: 0; }
+#history-head[data-compact="true"] #project-switch { height: 44px; font-size: 18px; }
+#history-tools { display: flex; align-items: center; gap: 12px; height: 46px; flex: none; }
+.project-sort { height: 40px; padding: 0 4px; flex: none; color: #aeb9d1; background-color: transparent; border: 0; font-size: 13px; }
+#history-search-box, #ws-filter { display: flex; flex: 1; min-width: 0; align-items: center; gap: 6px; padding: 0 10px; height: 36px; border-radius: 11px; margin: 0; background-color: #1b202b; border: 0; }
+#ws-filter .icon { height: 16px; width: 16px; }
+#history-search, #ws-search { flex: 1; height: 100%; min-width: 0; padding: 0; font-size: 13px; background-color: transparent; border: 0; }
+/* Let rows and dividers span the drawer while keeping headings inset. */
+#history-scroll { margin: 0 -17px; padding: 0 17px 12px; }
+.history-group { margin-top: 9px; }
+.history-group-heading { font-size: 12px; gap: 5px; font-weight: 500; color: #98a9c5; }
+.history-group-heading .icon { height: 14px; width: 14px; }
+#history-list .history-group-list { margin: 0 -17px; background-color: transparent; border-radius: 0; }
+#history-list .history-item { height: 73px; border-radius: 0; border-bottom: 1px solid #252b38; }
+#history-list .history-item.current { border: 0; }
+/* Keep the right edge available for the drawer close gesture. */
+#history-list .history-open { background-color: #12151c; width: calc(100% - 17px); height: 100%; padding: 0 9px 0 26px; gap: 6px; }
+#history-list .history-item.current, #history-list .history-item.current .history-open { background-color: #1e3050; }
+#history-list .history-open:hover { background-color: #202636; }
+#history-list .history-title { font-size: 16px; line-height: 23px; }
+#history-list .history-preview { line-height: 21px; font-size: 13px; margin-top: 3px; }
+#history-list .history-time { padding: 14px 0 0; min-width: 42px; }
+#history-list .history-copy { padding-right: 1px; }
+.history-move { position: absolute; bottom: 1px; right: 17px; display: flex; align-items: center; justify-content: center; width: 42px; height: 38px; z-index: 2; background-color: transparent; border: 0; border-radius: 10px; }
+.history-item[data-swiping="true"] .history-link, .history-item[data-swiping="true"] .history-move { display: none; }
+.history-move .icon { width: 17px; height: 17px; }
+#history-list .history-item[data-swiping="true"] .history-open { width: 100%; padding-right: 26px; }
+#history-list .history-delete { height: 100%; }
+#history-list .history-item[data-file] { height: 104px; }
+#history-list .history-item[data-file] .history-open { padding-bottom: 32px; }
+.history-link { position: absolute; bottom: 9px; left: 26px; z-index: 2; display: flex; align-items: center; gap: 5px; padding: 0 9px; max-width: calc(77% - 26px); height: 28px; color: #bbcff2; background-color: #242f44; border-radius: 8px; border: 0; font-size: 12px; }
+.history-link .icon { width: 14px; height: 14px; }
+.history-link-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+#project-new-chat { display: flex; align-items: center; justify-content: center; gap: 9px; flex: 1; height: 48px; border-radius: 14px; }
+#project-new-chat span, .project-open span, #ws-filter .icon { pointer-events: none; }
+#history-footer { padding: 11px 0 14px; gap: 6px; }
+#project-heading { flex: 1; }
+#project-hint { margin: 4px 6px 20px; font-size: 14px; line-height: 22px; }
+#project-form { margin: 12px 4px; }
+#project-form input { width: 100%; height: 48px; font-size: 16px; }
+#project-page .settings-form-actions button { flex: 1; }
+#history-empty { padding: 72px 5px 7px; font-size: 16px; }
+#history-start { text-align: center; }
+#project-archive { color: #efb379; }
+#project-status { margin: 0 6px 12px; }
+.project-row { display: flex; align-items: center; min-height: 72px; background-color: #1c222e; border-radius: 15px; padding: 0 9px 0 14px; margin-bottom: 10px; }
+.project-row.selected-project { background-color: #203353; }
+.project-open { height: 72px; display: flex; flex: 1; min-width: 0; text-align: left; align-items: center; background-color: transparent; border: 0; gap: 13px; }
+.project-open .history-title { font-size: 16px; line-height: 24px; }
+.project-open .history-preview { margin-top: 3px; }
+.project-item-action { font-size: 13px; color: #a9c6ff; font-weight: 600; padding-right: 5px; }
+.history-drawer #workspace-page .drawer-heading { padding: 0; margin-bottom: 2px; gap: 3px; }
+.history-drawer #workspace-page .drawer-icon-button { width: 42px; height: 44px; }
+.history-drawer #ws-scroll { margin-right: -12px; padding: 0 12px 12px 0; }
+.history-drawer #ws-location { margin: 0 0 9px; min-height: 42px; background-color: transparent; gap: 7px; padding: 0 3px; }
+#ws-path { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0; }
+#ws-order, #ws-reveal { font-size: 12px; }
+.history-drawer #ws-footer { padding: 12px 0 14px; }
+.history-drawer #ws-footer button { font-size: 13px; }
+#ws-browser[data-selecting] #ws-reveal { display: none; }
+#workspace-page #ws-select-all { padding: 0 11px; font-weight: 600; }
+#app[data-theme="light"] #ws-select-all { color: #205cc0; }
+#ws-browser .ws-row[data-checked] { background-color: #1d3457; }
+#app[data-theme="light"] #ws-browser .ws-row[data-checked] { background-color: #dfebff; }
+#app #ws-browser .ws-tile[data-checked] { border-color: #4787ef; }
+#app #ws-browser .ws-row[data-checked] .ws-entry { background-color: transparent; }
+#ws-footer #ws-batch-tools { gap: 10px; }
+#ws-footer #ws-batch-tools button { height: 52px; font-size: 15px; font-weight: 600; border-radius: 14px; }
+#ws-footer #ws-batch-delete:hover, #ws-footer #ws-batch-delete:active { background-color: #982737; }
+#ws-footer #ws-tools { gap: 9px; }
+#ws-tools button { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 66px; gap: 5px; border-radius: 15px; font-weight: 600; }
+#ws-tools .icon { width: 21px; height: 21px; }
+#ws-tools span { line-height: 18px; white-space: nowrap; pointer-events: none; }
+#ws-tools #ws-create { background-image: linear-gradient(135deg, #397bf0, #245bd0); }
+#ws-tools #ws-create:hover, #ws-tools #ws-create:active { background-image: linear-gradient(135deg, #2d6ade, #194dbb); }
+#ws-footer #ws-tools .ws-action { background-color: #1b2332; border: 1px solid #2d3a51; color: #d9e6fc; }
+#ws-footer #ws-tools .ws-action:hover, #ws-footer #ws-tools .ws-action:active { background-color: #263550; border-color: #49689e; }
+#app[data-theme="light"] #ws-footer #ws-tools .ws-action { background-color: #f3f7ff; color: #254e92; border-color: #d7e4fa; }
+#app[data-theme="light"] #ws-footer #ws-tools .ws-action:hover, #app[data-theme="light"] #ws-footer #ws-tools .ws-action:active { background-color: #e3eeff; border-color: #a5c1ef; }
+.ws-pair { display: flex; gap: 12px; margin-bottom: 12px; }
+.ws-pair .ws-tile { position: relative; flex: none; display: flex; flex-direction: column; width: calc(50% - 6px); height: 156px; border-radius: 15px; background-color: #1a202b; overflow: hidden; border: 1px solid #2c3546; }
+.ws-tile .ws-entry { display: flex; flex-direction: column; gap: 0; width: 100%; height: 100%; flex: none; padding: 0; align-items: stretch; }
+.ws-art { display: flex; flex: none; align-items: center; justify-content: center; pointer-events: none; }
+.ws-tile .ws-art { width: 100%; height: 92px; background-color: #233049; overflow: hidden; }
+.ws-tile .ws-art .icon { width: 48px; height: 48px; }
+.ws-tile .tile-image { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.ws-tile .history-copy { padding: 0 37px 0 11px; }
+.ws-tile .history-title { font-size: 14px; }
+.ws-tile .history-preview { font-size: 11px; }
+.history-drawer #workspace-page .ws-tile .drawer-icon-button { position: absolute; z-index: 1; bottom: 9px; right: 0; width: 39px; height: 48px; }
+.ws-tile.code .ws-art { background-color: #292841; color: #c3c4ff; }
+.ws-tile.document .ws-art { background-color: #253550; color: #c6dbfc; }
+.ws-tile.table .ws-art { background-color: #173c39; color: #a3e6db; }
+.ws-tile.pdf .ws-art { background-color: #44292f; }
+.tile-swatches { display: flex; padding: 0 15px; width: 100%; gap: 5px; }
+.tile-swatch { display: block; flex: 1; height: 53px; border-radius: 8px; }
+.tile-heading { padding: 0 12px; font-size: 15px; font-weight: 700; text-align: center; max-height: 66px; overflow: hidden; overflow-wrap: anywhere; }
+.tile-excerpt { height: 74px; padding: 0 13px; overflow: hidden; line-height: 18px; font-size: 12px; overflow-wrap: anywhere; }
+#app[data-theme="light"] #toolbar-project, #app[data-theme="light"] .project-sort, #app[data-theme="light"] .project-count { color: #536683; }
+#app[data-theme="light"] #project-tabs, #app[data-theme="light"] #ws-filter, #app[data-theme="light"] #history-search-box, #app[data-theme="light"] .project-row { background-color: #f1f4f9; }
+#app[data-theme="light"] #project-tabs button { background-color: transparent; color: #576883; }
+#app[data-theme="light"] #project-tabs button[aria-pressed="true"] { color: #162743; background-color: #ffffff; }
+#app[data-theme="light"] #history-list .history-open, #app[data-theme="light"] .history-drawer #ws-location { background-color: #ffffff; }
+#app[data-theme="light"] #history-list .history-item { border-color: #e6ebf2; }
+#app[data-theme="light"] #history-list .history-open:hover { background-color: #f4f7fb; }
+#app[data-theme="light"] #history-list .history-item.current, #app[data-theme="light"] #history-list .history-item.current .history-open, #app[data-theme="light"] .selected-project { background-color: #e4efff; }
+#app[data-theme="light"] .history-link { background-color: #edf2fb; color: #385477; }
+#app[data-theme="light"] .project-item-action { color: #215ab8; }
+#app[data-theme="light"] #project-archive { color: #983b17; }
+#app[data-theme="light"] .ws-pair .ws-tile { border-color: #dde4f0; background-color: #fff; }
+#app[data-theme="light"] .ws-tile .ws-art { background-color: #edf3fd; }
+#app[data-theme="light"] .ws-tile.document .ws-art { background-color: #e9f2ff; color: #2f5382; }
+#app[data-theme="light"] .ws-tile.code .ws-art { background-color: #efefff; color: #524899; }
+#app[data-theme="light"] .ws-tile.table .ws-art { background-color: #e1f5ee; color: #176557; }
+#app[data-theme="light"] .ws-tile.pdf .ws-art { background-color: #fff1e0; }
 </style>
 </head>
 <body>
 <div id="app" data-theme="dark">
   <div id="toolbar">
     <button id="open-history" class="icon-action" type="button"><img class="icon" src="icon://menu" alt=""><span id="open-history-dot" class="update-dot" aria-hidden="true" hidden></span></button>
+    <button id="toolbar-project" type="button" hidden></button>
     <button id="new-chat" class="icon-action" type="button"><img class="icon" src="icon://chat-plus" alt=""></button>
   </div>
   <div id="messages">
@@ -799,16 +951,47 @@ button:disabled { opacity: .45; }
     <button id="settings-scrim" type="button"></button>
     <div id="drawer" role="dialog" aria-modal="true">
       <button id="drawer-grab" type="button"><span id="drawer-bar"></span></button>
-      <div id="history-page">
-        <div id="history-head">
-          <h2 id="history-heading"></h2>
+      <div id="history-head" hidden>
+        <button type="button" id="project-switch">
+          <img class="icon project-logo" src="icon://project-logo" alt="">
+          <span id="project-title"></span>
+          <img id="project-down-icon" class="icon" src="icon://project-down" alt="">
+        </button>
+        <div id="project-tabs">
+          <button type="button" id="project-chats" aria-controls="history-page"><span id="project-chat-label"></span><span id="project-chat-count" class="project-count"></span></button>
+          <button type="button" id="open-workspace" aria-controls="workspace-page"><span id="workspace-label"></span><span id="project-file-count" class="project-count"></span></button>
         </div>
-        <div id="history-search-box">
-          <img class="icon" src="icon://search" alt="">
-          <input id="history-search" type="text">
+      </div>
+      <div id="project-page" class="settings-form" hidden>
+        <div class="drawer-heading">
+          <button type="button" id="project-back" class="drawer-icon-button"><img class="icon" src="icon://arrow-left" alt=""></button>
+          <h2 id="project-heading"></h2>
+        </div>
+        <div class="settings-form-scroll" id="project-scroll">
+          <div id="project-hint" class="settings-detail"></div>
+          <div id="project-status" class="settings-form-status" role="status" hidden></div>
+          <div id="project-list"></div>
+          <div id="project-form" hidden>
+            <label class="field"><span id="project-name-label"></span><input id="project-name" type="text"></label>
+          </div>
+        </div>
+        <div class="settings-form-footer"><div class="settings-form-actions">
+          <button type="button" class="primary" id="project-create"></button>
+          <button type="button" class="ghost" id="project-archive" hidden></button>
+          <button type="button" class="primary" id="project-save" hidden></button>
+        </div></div>
+      </div>
+      <div id="history-page">
+        <div id="history-tools">
+          <button type="button" id="project-order" class="project-sort"></button>
+          <div id="history-search-box">
+            <img class="icon" src="icon://search" alt="">
+            <input id="history-search" type="text">
+          </div>
         </div>
         <div id="history-scroll">
           <div id="history-list">
+            <section id="history-sorted" hidden><div id="history-sorted-list" class="history-group-list"></div></section>
             <section id="history-today" class="history-group" aria-labelledby="history-today-heading" hidden>
               <h3 id="history-today-heading" class="history-group-heading"><img class="icon" src="icon://history-clock" alt=""><span id="history-today-label"></span></h3>
               <div id="history-today-list" class="history-group-list"></div>
@@ -823,19 +1006,25 @@ button:disabled { opacity: .45; }
             </section>
           </div>
           <div id="history-empty" role="status"></div>
+          <div class="settings-detail" id="history-start" hidden></div>
           <div id="history-status" role="status" hidden></div>
         </div>
         <div id="history-footer">
-          <button id="open-workspace" class="icon-action" type="button" aria-controls="workspace-page"><img class="icon" src="icon://folder" alt=""><span id="workspace-label"></span></button>
+          <button id="project-new-chat" class="primary" type="button"><img class="icon" src="icon://project-new" alt=""><span id="project-new-label"></span></button>
           <button id="open-settings" class="icon-action" type="button"><img id="settings-icon" class="icon" src="icon://settings" alt=""><span id="open-settings-dot" class="update-dot" aria-hidden="true" hidden></span></button>
           <button id="theme-toggle" class="icon-action" type="button"><img id="theme-icon" class="icon" src="icon://sun" alt=""></button>
         </div>
       </div>
       <div id="workspace-page" class="settings-form" hidden>
+        <div id="ws-safe-area" hidden></div>
         <div class="drawer-heading">
           <button id="ws-back" class="drawer-icon-button" type="button"><img class="icon" src="icon://arrow-left" alt=""></button>
           <h2 id="ws-title"></h2>
+          <button type="button" id="ws-select-all" class="ws-link" hidden></button>
+          <div id="ws-filter" hidden><img class="icon" src="icon://search" alt=""><input id="ws-search" type="text"></div>
+          <button type="button" class="drawer-icon-button" id="ws-view" hidden><img class="icon" id="ws-view-icon" alt=""></button>
           <button id="ws-refresh" class="drawer-icon-button" type="button"><img class="icon" src="icon://refresh" alt=""></button>
+          <button id="ws-fullscreen" class="drawer-icon-button" type="button" aria-controls="ws-html" hidden><img id="ws-fullscreen-icon" class="icon" alt=""></button>
           <button id="ws-options" class="drawer-icon-button" type="button" aria-controls="ws-menu" aria-expanded="false" hidden><img class="icon" src="icon://more" alt=""></button>
         </div>
         <div id="ws-status" class="settings-form-status" role="status" hidden></div>
@@ -844,6 +1033,7 @@ button:disabled { opacity: .45; }
             <div id="ws-location">
               <img class="icon" src="icon://folder" alt="">
               <span id="ws-path"></span>
+              <button id="ws-order" type="button" class="project-sort" hidden></button>
               <button id="ws-reveal" type="button" class="ws-link"></button>
             </div>
             <div id="ws-list"></div>
@@ -856,6 +1046,12 @@ button:disabled { opacity: .45; }
           </div>
           <div id="ws-preview" hidden>
             <div id="ws-info" class="settings-detail"></div>
+            <div id="ws-html" hidden>
+              <div id="ws-web-loading" role="status" hidden>
+                <img class="icon spinner" src="icon://loader-circle" alt="">
+                <span id="ws-web-loading-label"></span>
+              </div>
+            </div>
             <div id="ws-canvas" hidden>
               <img id="ws-image" hidden>
             </div>
@@ -868,7 +1064,11 @@ button:disabled { opacity: .45; }
             <div id="ws-markdown" class="markdown" hidden></div>
           </div>
           <div id="ws-form" hidden>
-            <div id="ws-question"></div>
+            <div id="ws-question">
+              <div id="ws-delete-title"></div>
+              <div id="ws-delete-warning"></div>
+              <div id="ws-delete-items" role="list"></div>
+            </div>
             <div id="ws-fields" class="settings-fields">
               <label id="ws-name-field" class="field"><span id="ws-name-label"></span><input id="ws-name" type="text"></label>
               <textarea id="ws-editor" rows="8" hidden></textarea>
@@ -878,9 +1078,13 @@ button:disabled { opacity: .45; }
         </div>
         <div id="ws-footer" class="settings-form-footer">
           <div id="ws-tools" class="settings-form-actions">
-            <button id="ws-create" class="primary" type="button"></button>
-            <button id="ws-folder" class="ws-action" type="button"></button>
-            <button id="ws-import" class="ws-action" type="button"></button>
+            <button id="ws-create" class="primary" type="button"><img class="icon" src="icon://ws-create" alt=""><span id="ws-create-label"></span></button>
+            <button id="ws-folder" class="ws-action" type="button"><img id="ws-folder-icon" class="icon" src="icon://ws-folder" alt=""><span id="ws-folder-label"></span></button>
+            <button id="ws-import" class="ws-action" type="button"><img id="ws-import-icon" class="icon" src="icon://ws-import" alt=""><span id="ws-import-label"></span></button>
+          </div>
+          <div id="ws-batch-tools" class="settings-form-actions" hidden>
+            <button id="ws-batch-cancel" type="button" class="ws-action"></button>
+            <button id="ws-batch-delete" type="button" class="primary danger"></button>
           </div>
           <div id="ws-file-tools" class="settings-form-actions" hidden>
             <button id="ws-edit" class="ws-action" type="button"></button>
@@ -1120,6 +1324,7 @@ button:disabled { opacity: .45; }
     <button id="ws-menu-scrim" type="button" hidden></button>
     <div id="ws-menu" class="settings-list" role="group" hidden>
       <button id="ws-rename" class="menu-item" type="button"></button>
+      <button id="ws-project-copy" type="button" class="menu-item" hidden></button>
       <button id="ws-copy" class="menu-item" type="button"></button>
       <button id="ws-menu-pdf" class="menu-item" type="button"></button>
       <button id="ws-menu-jpg" class="menu-item" type="button"></button>
@@ -1146,12 +1351,25 @@ button:disabled { opacity: .45; }
 <span id="tpl-model-capability" class="model-capability" hidden>
   <img id="capability-icon" alt="">
 </span>
+<div id="tpl-project" class="project-row" hidden>
+  <button type="button" id="project-open" class="project-open">
+    <span class="history-copy"><span id="project-item-name" class="history-title"></span><span id="project-item-meta" class="history-preview"></span></span>
+    <span class="project-item-action" id="project-item-action"></span>
+  </button>
+  <button type="button" class="drawer-icon-button" id="project-edit"><img class="icon" src="icon://pencil" alt=""></button>
+</div>
+<span id="tpl-swatch" class="tile-swatch" hidden></span>
+<div id="tpl-ws-delete-item" class="ws-delete-item" role="listitem" hidden>
+  <img id="ws-delete-icon" class="icon" alt="">
+  <span id="ws-delete-name"></span>
+</div>
+<div id="tpl-ws-pair" class="ws-pair" hidden></div>
 <div id="tpl-ws-row" class="ws-row" hidden>
   <button id="ws-entry" type="button" class="ws-entry">
-    <img id="ws-icon" class="icon" alt="">
+    <span class="ws-art"><img id="ws-icon" class="icon" alt=""><span id="ws-excerpt" class="tile-excerpt" hidden></span></span>
     <span class="history-copy"><span id="ws-filename" class="history-title"></span><span id="ws-meta" class="history-preview"></span></span>
   </button>
-  <button id="ws-more" class="drawer-icon-button" type="button" aria-controls="ws-menu" aria-expanded="false"><img class="icon" src="icon://more" alt=""></button>
+  <button id="ws-more" class="drawer-icon-button" type="button" aria-controls="ws-menu" aria-expanded="false"><img id="ws-mark" class="icon" src="icon://more" alt=""></button>
 </div>
 <div id="tpl-history" class="history-item" hidden>
   <button id="history-open" class="history-open" type="button" aria-expanded="false" aria-keyshortcuts="Delete">
@@ -1161,6 +1379,8 @@ button:disabled { opacity: .45; }
     </span>
     <span id="history-time" class="history-time"></span>
   </button>
+  <button id="history-move" type="button" class="history-move"><img class="icon" src="icon://project-move" alt=""></button>
+  <button id="history-link" class="history-link" type="button" hidden><img class="icon" src="icon://paperclip" alt=""><span id="history-link-name" class="history-link-name"></span></button>
   <button id="history-delete" class="history-delete" type="button" hidden></button>
 </div>
 <div id="tpl-message" class="message" hidden>

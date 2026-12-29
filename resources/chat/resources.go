@@ -47,7 +47,7 @@ func (m *Mod) toolRuntime() *toolRuntime {
 	if dir, err := m.workspaceDir(); err != nil {
 		r.fileRoots = nil
 		r.workspaceErr = err
-	} else if len(r.fileRoots) == 0 {
+	} else if len(r.fileRoots) == 0 || m.settings.ActiveProject != "" {
 		r.fileRoots = []string{dir}
 	} else {
 		r.fileRoots[0] = dir

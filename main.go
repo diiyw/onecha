@@ -4,6 +4,7 @@ import (
 	"github.com/onix-engine/onix"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/window/webview"
 )
 
 var hostApp *onix.App
@@ -13,6 +14,7 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
+	webview.Register()
 	app := onix.NewApp()
 	hostApp = app
 	registry, err := OnixRegistry()

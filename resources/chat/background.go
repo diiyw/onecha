@@ -20,6 +20,7 @@ func (m *Mod) enterBackground() <-chan string {
 		return nil
 	}
 	m.cancelSelectionPress()
+	m.workspace.cancelPress()
 	run := &backgroundRun{stop: make(chan struct{}), stopped: make(chan struct{})}
 	m.background.Store(run)
 	pending, working := m.syncReplyStatus()
@@ -144,6 +145,11 @@ func (m *Mod) openRequestedReply() {
 	}
 	if target == nil || target.deleted {
 		return
+	}
+	if target.project != m.settings.ActiveProject {
+		if err := m.switchProject(target.project); err != nil {
+			return
+		}
 	}
 	m.setPicker(pickerClosed)
 	m.setAttachMenu(false)

@@ -53,6 +53,9 @@ type workerResult struct {
 // The mobile host can transfer ownership of the reply queue while frames stop.
 type Mod struct {
 	workspace        *workspaceView
+	projects         projectUI
+	filesRecent      bool
+	webBackend       scene.WebViewBackend
 	linkID           uint64
 	hostDone         func(host.Result)
 	context          *module.Context
@@ -137,8 +140,9 @@ func (m *Mod) Install(c *module.Context) error {
 	m.settings = m.store.load()
 	m.updates.startupPending = releaseVersionCode(appVersion) != 0
 	m.pluginDiscoveries = make(map[string]pluginDiscovery)
-	m.blank = &conversation{}
+	m.blank = &conversation{project: m.settings.ActiveProject}
 	m.active = m.blank
+	m.renderProjectTitle()
 	m.reasoningViews = make(map[string]*reasoningView)
 	m.toolViews = make(map[string]*toolView)
 	m.toolGroups = make(map[string]*toolGroupView)
@@ -184,6 +188,13 @@ func (m *Mod) Destroy(*module.Context) error {
 		mobileChat = nil
 	}
 	m.stopBackground()
+	m.workspace.cancelPress()
+	m.clearWorkspaceTiles()
+	m.closeWorkspaceWebView()
+	if closer, ok := m.webBackend.(interface{ Close() error }); ok {
+		_ = closer.Close()
+	}
+	host.SetWorkspaceBackEnabled(false)
 	host.SetReplyWorking(false)
 	m.stopImageGesture()
 	m.clearSelection()
@@ -230,6 +241,9 @@ func (m *Mod) Update(*module.Context, module.Tick) error {
 	m.drainResults()
 	m.pollHost()
 	if mobileHost() {
+		if host.TakeWorkspaceBack() && m.workspace.handlesBack() {
+			m.workspaceBack()
+		}
 		m.openRequestedReply()
 		if !m.noticesAsked && m.hostPoll == 0 && m.active.cancel != nil {
 			m.noticesAsked = true
@@ -242,6 +256,9 @@ func (m *Mod) Update(*module.Context, module.Tick) error {
 	m.showUpdatePromptIfReady()
 	m.refreshHistoryDate()
 	m.refreshWorkspace()
+	if runtime.GOOS == "android" {
+		host.SetWorkspaceBackEnabled(m.workspace.handlesBack())
+	}
 	m.updateSelection()
 	return m.syncTranscriptScroll()
 }
@@ -291,6 +308,8 @@ func (m *Mod) pollHost() {
 			m.store.path = settingsPath(result.Text)
 			if _, err := os.Stat(m.store.path); err == nil {
 				m.settings = m.store.load()
+				m.blank.project = m.settings.ActiveProject
+				m.renderProjectTitle()
 			}
 			m.renderLanguage()
 			m.renderHistory()
@@ -307,6 +326,9 @@ func (m *Mod) pollHost() {
 		m.node("theme-toggle").RemoveAttribute("disabled")
 		m.node("approval-trigger").RemoveAttribute("disabled")
 		m.node("open-language").RemoveAttribute("disabled")
+		if m.drawerPage == drawerHistory {
+			m.renderProjectHeader()
+		}
 		return
 	}
 	if done := m.hostDone; done != nil {
@@ -388,6 +410,8 @@ func (m *Mod) handle(event module.Input) {
 			if m.picker == pickerModels {
 				m.renderModelList(event.Value)
 			}
+		} else if event.HTMLID == "ws-search" && m.drawerPage == drawerWorkspace {
+			m.filterWorkspace(event.Value)
 		} else if event.HTMLID == "history-search" {
 			if m.drawerPage == drawerHistory {
 				m.searchHistory(event.Value)
@@ -401,6 +425,9 @@ func (m *Mod) handle(event module.Input) {
 	}
 	if m.handleSelection(event) {
 		return
+	}
+	if m.drawerPage == drawerWorkspace {
+		m.handleWorkspacePress(event)
 	}
 	if m.drawerPage == drawerWorkspace && m.workspace.imageVisible() && m.handleImageInput(event.Event) {
 		return
@@ -416,7 +443,9 @@ func (m *Mod) handle(event module.Input) {
 	}
 	if m.drawerPage != drawerClosed {
 		if event.Event.Kind == scene.InputEventKeyDown && event.Event.Key == input.KeyEscape {
-			if m.drawerPage == drawerWorkspace {
+			if m.drawerPage == drawerProjects {
+				m.projectClick("project-back")
+			} else if m.drawerPage == drawerWorkspace {
 				m.workspaceBack()
 			} else {
 				m.dismissDrawer(false)
@@ -472,7 +501,7 @@ func (m *Mod) onDrawerDrag(event module.Input) bool {
 		return false
 	}
 	position := event.Event.Y
-	if m.drawerPage == drawerHistory {
+	if m.sideDrawer() {
 		position = -event.Event.X
 	}
 	offset := max(position-m.dragStart, 0)
@@ -558,7 +587,7 @@ func (m *Mod) dragVelocity() float32 {
 
 func (m *Mod) drawerTravel() float32 {
 	if bounds, ok := m.node("drawer").Bounds(); ok && bounds.Height > 0 {
-		if m.drawerPage == drawerHistory {
+		if m.sideDrawer() {
 			return bounds.Width
 		}
 		return bounds.Height
@@ -575,7 +604,7 @@ func (m *Mod) setDrawerOffset(offset float32) {
 		return
 	}
 	edge := "bottom"
-	if m.drawerPage == drawerHistory {
+	if m.sideDrawer() {
 		edge = "left"
 	}
 	drawer.SetAttribute("style", edge+": "+strconv.FormatFloat(-float64(offset), 'f', -1, 32)+"px")
@@ -597,6 +626,10 @@ func (m *Mod) onClick(id string) {
 		m.clearSelection()
 	}
 	if m.historySwipe.suppressClick(id) || m.providerSwipe.suppressClick(id) {
+		return
+	}
+	if strings.HasPrefix(id, "project-") || id == "toolbar-project" {
+		m.projectClick(id)
 		return
 	}
 	if m.drawerPage == drawerWorkspace && strings.HasPrefix(id, "ws-") {
@@ -813,6 +846,13 @@ func (m *Mod) renderTheme() {
 	host.SetLightTheme(m.settings.LightTheme)
 	m.node("theme-icon").SetAttribute("src", iconPrefix+icon)
 	m.node("settings-icon").SetAttribute("src", iconPrefix+settingsIconName)
+	for _, name := range []string{"project-down", "ws-folder", "ws-import"} {
+		source := iconPrefix + name
+		if m.settings.LightTheme {
+			source += "-light"
+		}
+		m.node(name+"-icon").SetAttribute("src", source)
+	}
 	m.renderImageModeIcons(m.settings.activeProvider().imageMode())
 	button := m.node("theme-toggle")
 	button.SetAttribute("aria-label", label)
@@ -821,7 +861,7 @@ func (m *Mod) renderTheme() {
 
 func (m *Mod) openHistoryChat(id string) {
 	for _, chat := range m.chats {
-		if chat.id == id {
+		if chat.id == id && chat.project == m.settings.ActiveProject {
 			m.openChat(chat)
 			break
 		}
@@ -834,6 +874,7 @@ const (
 	drawerClosed drawerPage = iota
 	drawerHistory
 	drawerWorkspace
+	drawerProjects
 	drawerSettings
 	drawerProviders
 	drawerProviderForm
@@ -862,6 +903,9 @@ func (m *Mod) dismissDrawer(animate bool) {
 		switch {
 		case m.workspace.busy:
 			return
+		case m.workspace.marked != nil && m.workspace.form == "":
+			m.clearWorkspaceSelection()
+			return
 		case m.workspace.menuTrigger != "":
 			panel, scrim, finish = "ws-menu", "", m.closeWorkspaceMenu
 		case m.workspace.form != "":
@@ -888,9 +932,11 @@ func (m *Mod) dismissDrawer(animate bool) {
 
 func (m *Mod) setDrawerPage(page drawerPage) {
 	m.cancelOverlayExit()
-	if m.drawerPage == drawerWorkspace && page != drawerWorkspace {
-		m.closeWorkspaceMenu()
+	// A second file link can replace a preview in the same drawer.
+	if m.drawerPage == drawerWorkspace && m.workspace != nil {
 		m.clearWorkspacePreview()
+		m.closeWorkspaceMenu()
+		m.clearWorkspaceTiles()
 		m.node("ws-list").Clear()
 		m.workspace = nil
 	}
@@ -901,6 +947,12 @@ func (m *Mod) setDrawerPage(page drawerPage) {
 		m.resetHistorySwipe()
 		m.clearHistoryRows()
 	}
+	if m.drawerPage == drawerProjects && page != drawerProjects {
+		m.projects.form = false
+		m.projects.moving = nil
+		m.projects.copying = nil
+		m.node("project-list").Clear()
+	}
 	m.drawerPage = page
 	m.dragging = false
 	m.dragSamples = m.dragSamples[:0]
@@ -910,6 +962,8 @@ func (m *Mod) setDrawerPage(page drawerPage) {
 		m.setAttachMenu(false)
 	}
 	m.node("panel").SetHidden(page == drawerClosed)
+	m.node("history-head").SetHidden(page != drawerHistory)
+	m.node("project-page").SetHidden(page != drawerProjects)
 	if page == drawerHistory {
 		m.node("drawer").SetAttribute("class", "history-drawer")
 	} else {
@@ -927,6 +981,7 @@ func (m *Mod) setDrawerPage(page drawerPage) {
 	m.node("about-page").SetHidden(page != drawerAbout)
 	m.renderDrawerLabel()
 	if page == drawerHistory {
+		m.renderProjectHeader()
 		m.renderHistory()
 	}
 }
@@ -936,6 +991,8 @@ func (m *Mod) renderDrawerLabel() {
 	switch m.drawerPage {
 	case drawerClosed, drawerHistory:
 		key = "history.title"
+	case drawerProjects:
+		key = "project.manage"
 	case drawerWorkspace:
 		key = "workspace.title"
 	case drawerSettings:
@@ -957,7 +1014,7 @@ func (m *Mod) renderDrawerLabel() {
 	}
 	m.node("drawer").SetAttribute("aria-label", m.tr(key))
 	grabLabel := "drawer.drag"
-	if m.drawerPage == drawerHistory {
+	if m.sideDrawer() {
 		grabLabel = "drawer.dragLeft"
 	}
 	m.node(drawerGrabID).SetAttribute("aria-label", m.tr(grabLabel))

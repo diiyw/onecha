@@ -186,6 +186,7 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
         }
         NativeBridge.update();
         int flags = OneachNative.frameFlags();
+        ((MainActivity) getContext()).setWorkspaceBackEnabled((flags & OneachNative.WORKSPACE_BACK) != 0);
         ReplyService.sync(getContext(), (flags & OneachNative.REPLY_WORKING) != 0);
         boolean light = (flags & OneachNative.LIGHT_THEME) != 0;
         if (light != lightStatusBar) {

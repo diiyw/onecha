@@ -12,6 +12,9 @@ import "unsafe"
 
 func nativeAvailable() bool { return true }
 
+//export OnixHostWorkspaceBack
+func OnixHostWorkspaceBack() { workspaceBack.Store(true) }
+
 //export OnixHostFrameFlags
 func OnixHostFrameFlags() C.int { return C.int(FrameFlags()) }
 

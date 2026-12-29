@@ -39,6 +39,14 @@ var ErrUnavailable = errors.New("host: native bridge is unavailable")
 var enteredForeground atomic.Bool
 var lightTheme atomic.Bool
 var replyWorking atomic.Bool
+var workspaceBack atomic.Bool
+var workspaceHandlesBack atomic.Bool
+
+// SetWorkspaceBackEnabled routes Android Back to a preview or multi-selection.
+func SetWorkspaceBackEnabled(enabled bool) { workspaceHandlesBack.Store(enabled) }
+
+// TakeWorkspaceBack consumes a system back action from the Android workspace.
+func TakeWorkspaceBack() bool { return workspaceBack.Swap(false) }
 
 // SetLightTheme lets the Android host choose contrasting status bar icons.
 func SetLightTheme(light bool) { lightTheme.Store(light) }
@@ -46,7 +54,7 @@ func SetLightTheme(light bool) { lightTheme.Store(light) }
 // SetReplyWorking tells Android when a user-initiated transfer needs a service.
 func SetReplyWorking(working bool) { replyWorking.Store(working) }
 
-// FrameFlags shares one JNI read for both values, independent of pending commands.
+// FrameFlags shares one JNI read for UI state, independent of pending commands.
 // Keep the bits in sync with OneachNative.java.
 func FrameFlags() int {
 	var flags int
@@ -55,6 +63,9 @@ func FrameFlags() int {
 	}
 	if replyWorking.Load() {
 		flags |= 2
+	}
+	if workspaceHandlesBack.Load() {
+		flags |= 4
 	}
 	return flags
 }

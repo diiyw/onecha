@@ -74,6 +74,9 @@ type Plugin struct {
 
 // Settings is the persisted application state. API keys are stored separately.
 type Settings struct {
+	Projects      []Project         `json:"projects,omitempty"`
+	ActiveProject string            `json:"activeProject,omitempty"`
+	WorkspaceList bool              `json:"workspaceList,omitempty"`
 	Channels      []providerChannel `json:"channels"`
 	ActiveChannel string            `json:"activeChannel,omitempty"`
 	Plugins       []Plugin          `json:"plugins"`
@@ -178,6 +181,9 @@ func (s *store) load() Settings {
 	}
 	for _, server := range stored.MCP {
 		stored.Plugins = append(stored.Plugins, newMCPPlugin(server.Name, server.URL, server.Enabled))
+	}
+	if p, ok := stored.project(stored.ActiveProject); !ok || p.Archived {
+		stored.ActiveProject = ""
 	}
 	return stored.Settings
 }

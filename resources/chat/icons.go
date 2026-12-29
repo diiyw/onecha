@@ -1,13 +1,16 @@
 package chat
 
 import (
+	"bytes"
+	"image"
+	"image/draw"
 	"math"
 	"strconv"
 	"strings"
 
 	"github.com/diiyw/oneach/resources/branding"
 	"github.com/onix-engine/onix/graphics"
-	graphicspng "github.com/onix-engine/onix/graphics/codec/png"
+	onixpng "github.com/onix-engine/onix/images/png"
 	onixsvg "github.com/onix-engine/onix/images/svg"
 )
 
@@ -27,10 +30,32 @@ const shieldIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" 
 
 const imageSparkleIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%s" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-6"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m6 21 8-8a2 2 0 0 1 3 0l4 4M18 2q0 4 4 4-4 0-4 4 0-4-4-4 4 0 4-4Z"/></svg>`
 
+const folderPlusIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" stroke="%s"><path d="M3 5a2 2 0 0 1 2-2h4l3 3h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M9 13h6 M12 10v6"/></svg>`
+
+const importIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" stroke="%s"><path d="M12 3v12 M7 10l5 5 5-5 M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/></svg>`
+
+const projectDownIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%s" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg>`
+
 // iconSources holds the inline SVG glyphs used by the composer and the drawer.
 // Every source carries its own stroke color, because the engine draws a
 // resolved texture as-is and cannot tint it the way CSS `currentColor` would.
 var iconSources = map[string]string{
+	"ws-checked":   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#3478ef"/><path d="m7 12 3.4 3.4L17 8.8" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+	"ws-unchecked": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="none" stroke="#8292ac" stroke-width="1.8"/></svg>`,
+	"ws-create":    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" stroke="#ffffff"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M9 14h6 M12 11v6"/></svg>`,
+
+	"ws-folder":       strings.Replace(folderPlusIcon, "%s", "#bcd6ff", 1),
+	"ws-folder-light": strings.Replace(folderPlusIcon, "%s", "#83a7eb", 1),
+
+	"ws-import":       strings.Replace(importIcon, "%s", "#bcd6ff", 1),
+	"ws-import-light": strings.Replace(importIcon, "%s", "#83a7eb", 1),
+
+	"project-down":       strings.Replace(projectDownIcon, "%s", drawerIconDark, 1),
+	"project-down-light": strings.Replace(projectDownIcon, "%s", drawerIconLight, 1),
+	"project-new":        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-8M17 3l4 4-10 10-5 1 1-5z"/></svg>`,
+	"project-move":       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#8c9db8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 5H3v14h9M10 12h12m-5-5 5 5-5 5"/></svg>`,
+	"project-grid":       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#8998af" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>`,
+	"project-list":       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#8998af" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h1m4 0h12M4 12h1m4 0h12M4 19h1m4 0h12"/></svg>`,
 	// Provider logos use Simple Icons paths.
 	"openai": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#c5cbdb" d="M22.282 9.821a6 6 0 0 0-.516-4.91a6.05 6.05 0 0 0-6.51-2.9A6.065 6.065 0 0 0 4.981 4.18a6 6 0 0 0-3.998 2.9a6.05 6.05 0 0 0 .743 7.097a5.98 5.98 0 0 0 .51 4.911a6.05 6.05 0 0 0 6.515 2.9A6 6 0 0 0 13.26 24a6.06 6.06 0 0 0 5.772-4.206a6 6 0 0 0 3.997-2.9a6.06 6.06 0 0 0-.747-7.073M13.26 22.43a4.48 4.48 0 0 1-2.876-1.04l.141-.081l4.779-2.758a.8.8 0 0 0 .392-.681v-6.737l2.02 1.168a.07.07 0 0 1 .038.052v5.583a4.504 4.504 0 0 1-4.494 4.494M3.6 18.304a4.47 4.47 0 0 1-.535-3.014l.142.085l4.783 2.759a.77.77 0 0 0 .78 0l5.843-3.369v2.332a.08.08 0 0 1-.033.062L9.74 19.95a4.5 4.5 0 0 1-6.14-1.646M2.34 7.896a4.5 4.5 0 0 1 2.366-1.973V11.6a.77.77 0 0 0 .388.677l5.815 3.354l-2.02 1.168a.08.08 0 0 1-.071 0l-4.83-2.786A4.504 4.504 0 0 1 2.34 7.872zm16.597 3.855l-5.833-3.387L15.119 7.2a.08.08 0 0 1 .071 0l4.83 2.791a4.494 4.494 0 0 1-.676 8.105v-5.678a.79.79 0 0 0-.407-.667m2.01-3.023l-.141-.085l-4.774-2.782a.78.78 0 0 0-.785 0L9.409 9.23V6.897a.07.07 0 0 1 .028-.061l4.83-2.787a4.5 4.5 0 0 1 6.68 4.66zm-12.64 4.135l-2.02-1.164a.08.08 0 0 1-.038-.057V6.075a4.5 4.5 0 0 1 7.375-3.453l-.142.08L8.704 5.46a.8.8 0 0 0-.393.681zm1.097-2.365l2.602-1.5l2.607 1.5v2.999l-2.597 1.5l-2.607-1.5Z"/></svg>`,
 	"claude": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#c5cbdb" d="m4.714 15.956l4.718-2.648l.079-.23l-.08-.128h-.23l-.79-.048l-2.695-.073l-2.337-.097l-2.265-.122l-.57-.121l-.535-.704l.055-.353l.48-.321l.685.06l1.518.104l2.277.157l1.651.098l2.447.255h.389l.054-.158l-.133-.097l-.103-.098l-2.356-1.596l-2.55-1.688l-1.336-.972l-.722-.491L2 6.223l-.158-1.008l.656-.722l.88.06l.224.061l.893.686l1.906 1.476l2.49 1.833l.364.304l.146-.104l.018-.072l-.164-.274l-1.354-2.446l-1.445-2.49l-.644-1.032l-.17-.619a3 3 0 0 1-.103-.729L6.287.133L6.7 0l.995.134l.42.364l.619 1.415L9.735 4.14l1.555 3.03l.455.898l.243.832l.09.255h.159V9.01l.127-1.706l.237-2.095l.23-2.695l.08-.76l.376-.91l.747-.492l.583.28l.48.685l-.067.444l-.286 1.851l-.558 2.903l-.365 1.942h.213l.243-.242l.983-1.306l1.652-2.064l.728-.82l.85-.904l.547-.431h1.032l.759 1.129l-.34 1.166l-1.063 1.347l-.88 1.142l-1.263 1.7l-.79 1.36l.074.11l.188-.02l2.853-.606l1.542-.28l1.84-.315l.832.388l.09.395l-.327.807l-1.967.486l-2.307.462l-3.436.813l-.043.03l.049.061l1.548.146l.662.036h1.62l3.018.225l.79.522l.473.638l-.08.485l-1.213.62l-1.64-.389l-3.825-.91l-1.31-.329h-.183v.11l1.093 1.068l2.003 1.81l2.508 2.33l.127.578l-.321.455l-.34-.049l-2.204-1.657l-.85-.747l-1.925-1.62h-.127v.17l.443.649l2.343 3.521l.122 1.08l-.17.353l-.607.213l-.668-.122l-1.372-1.924l-1.415-2.168l-1.141-1.943l-.14.08l-.674 7.254l-.316.37l-.728.28l-.607-.461l-.322-.747l.322-1.476l.388-1.924l.316-1.53l.285-1.9l.17-.632l-.012-.042l-.14.018l-1.432 1.967l-2.18 2.945l-1.724 1.845l-.413.164l-.716-.37l.066-.662l.401-.589l2.386-3.036l1.439-1.882l.929-1.086l-.006-.158h-.055L4.138 18.56l-1.13.146l-.485-.456l.06-.746l.231-.243l1.907-1.312Z"/></svg>`,
@@ -91,6 +116,14 @@ var capabilityGlyphs = map[string]struct{ dark, light, paths string }{
 }
 
 func init() {
+	for name, path := range map[string]string{
+		"expand":   "M8 4H4v4 M16 4h4v4 M4 16v4h4 M20 16v4h-4",
+		"collapse": "M4 8h4V4 M20 8h-4V4 M8 20v-4H4 M16 20v-4h4",
+	} {
+		svg := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%s" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="` + path + `"/></svg>`
+		iconSources[name] = strings.Replace(svg, "%s", drawerIconDark, 1)
+		iconSources[name+"-light"] = strings.Replace(svg, "%s", drawerIconLight, 1)
+	}
 	for name, glyph := range capabilityGlyphs {
 		const start = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="`
 		end := `">` + glyph.paths + "</svg>"
@@ -103,6 +136,30 @@ func init() {
 // happens on the Onix thread, so a plain map needs no lock.
 var iconTextures = map[string]*graphics.Texture{}
 
+// Onix does not clip an image to the rounded corners of its container.
+// Mask only the project logo, once at source resolution, before mipmapping.
+func projectLogo(src image.Image) *image.NRGBA {
+	b := src.Bounds()
+	dst := image.NewNRGBA(b)
+	draw.Draw(dst, b, src, b.Min, draw.Src)
+	r := float64(min(b.Dx(), b.Dy())) * 0.3 // 9 px at the 30 px display size
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		dy := r - float64(min(y-b.Min.Y, b.Max.Y-1-y)) - 0.5
+		if dy <= 0 {
+			continue
+		}
+		for x := b.Min.X; x < b.Max.X; x++ {
+			dx := r - float64(min(x-b.Min.X, b.Max.X-1-x)) - 0.5
+			if dx > 0 {
+				alpha := r + 0.5 - math.Hypot(dx, dy)
+				i := dst.PixOffset(x, y) + 3
+				dst.Pix[i] = uint8(float64(dst.Pix[i]) * min(1, max(0, alpha)))
+			}
+		}
+	}
+	return dst
+}
+
 // resolveIcon loads the app icon or rasterizes a glyph at its display size.
 // Call only on the Onix thread, where texture creation is safe.
 func resolveIcon(source string, width, height float32) (*graphics.Texture, bool) {
@@ -110,15 +167,23 @@ func resolveIcon(source string, width, height float32) (*graphics.Texture, bool)
 	if name == "onecha" {
 		name = "oneach"
 	}
-	if name == "oneach" {
+	if name == "oneach" || name == "project-logo" {
 		if texture, ok := iconTextures[name]; ok {
 			return texture, texture != nil
 		}
-		texture, err := graphicspng.Decode(branding.AppIconPNG, graphics.TextureOptions{
+		img, err := onixpng.Decode(bytes.NewReader(branding.AppIconPNG))
+		if err != nil {
+			iconTextures[name] = nil
+			return nil, false
+		}
+		if name == "project-logo" {
+			img = projectLogo(img)
+		}
+		texture := graphics.TextureFromOwnedImage(img, graphics.TextureOptions{
 			Mipmap: true, Usage: graphics.ResourceUsageDefault,
 		})
 		iconTextures[name] = texture
-		return texture, err == nil
+		return texture, true
 	}
 	markup, ok := iconSources[name]
 	if !ok {
@@ -132,7 +197,8 @@ func resolveIcon(source string, width, height float32) (*graphics.Texture, bool)
 	if texture, ok := iconTextures[key]; ok {
 		return texture, texture != nil
 	}
-	raster, err := onixsvg.RenderString(markup, onixsvg.Options{Width: size, Height: size})
+	options := onixsvg.Options{Width: size, Height: size}
+	raster, err := onixsvg.RenderString(markup, options)
 	if err != nil {
 		iconTextures[key] = nil
 		return nil, false

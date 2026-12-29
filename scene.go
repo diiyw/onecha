@@ -26,9 +26,16 @@ func applyPageInsets(world *ecs.World, viewportHeight int, top, overlap float32)
 	}
 	for page, surface := range world.Query[html.Surface]().All {
 		// Keep backgrounds and scrims edge-to-edge, moving only their content.
-		for _, id := range []string{"toolbar", "history-page"} {
+		for _, id := range []string{"toolbar", "history-head", "ws-safe-area"} {
 			node, _ := html.NodeByID(world, page, id)
 			node.SetAttribute("style", fmt.Sprintf("margin-top:%.2fpx", topInset))
+			if id == "history-head" {
+				if overlap > 0 || viewportHeight < 640 {
+					node.SetAttribute("data-compact", "true")
+				} else {
+					node.RemoveAttribute("data-compact")
+				}
+			}
 		}
 		for _, id := range []string{"model-picker", "update-prompt"} {
 			dialog, _ := html.NodeByID(world, page, id)

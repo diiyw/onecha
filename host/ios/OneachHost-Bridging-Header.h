@@ -13,3 +13,6 @@ int OnixHostCommandText(char *buffer, int capacity);
 void OnixHostComplete(uint64_t sequence, int status, const char *text, const char *data, int length);
 int OnixHostTextEditFlags(void);
 int OnixHostTextEditValue(uint16_t *buffer, int capacity);
+int OnixHostWebMenu(float *out);
+void OnixHostWebLoaded(uint64_t revision, int success);
+char *OnixHostWebPreview(uint64_t *revision, float *frame);

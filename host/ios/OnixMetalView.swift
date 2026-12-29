@@ -1,6 +1,7 @@
 import Metal
 import QuartzCore
 import UIKit
+import WebKit
 
 private final class KeyboardTextView: UITextView {
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
@@ -8,7 +9,7 @@ private final class KeyboardTextView: UITextView {
     }
 }
 
-final class OnixMetalView: UIView, UITextViewDelegate {
+final class OnixMetalView: UIView, UITextViewDelegate, WKNavigationDelegate {
     override class var layerClass: AnyClass { CAMetalLayer.self }
 
     private var displayLink: CADisplayLink?
@@ -19,6 +20,11 @@ final class OnixMetalView: UIView, UITextViewDelegate {
     private var textInputConfig = UInt64.max
     private var syncingTextSelection = false
     private var imageGesture = false
+    private var webPreview: WKWebView?
+    private var webRevision: UInt64 = 0
+    private var webFrame = [Float](repeating: 0, count: 5)
+    private var webMenu = [Float](repeating: 0, count: 5)
+    private var webMask: [Float]?
 
     private var metalLayer: CAMetalLayer {
         layer as! CAMetalLayer
@@ -99,8 +105,72 @@ final class OnixMetalView: UIView, UITextViewDelegate {
     @objc private func drawFrame() {
         guard started, surfaceInstalled, window != nil else { return }
         OnixUpdate()
+        syncWebPreview()
         syncTextInput()
         OneachHost.shared.sync()
+    }
+
+    private func syncWebPreview() {
+        let html = OnixHostWebPreview(&webRevision, &webFrame)
+        if webRevision == 0 {
+            webPreview?.removeFromSuperview()
+            webPreview = nil
+            return
+        }
+        if let html = html {
+            defer { free(html) }
+            webPreview?.removeFromSuperview()
+            let configuration = WKWebViewConfiguration()
+            configuration.websiteDataStore = .nonPersistent()
+            configuration.defaultWebpagePreferences.allowsContentJavaScript = true
+            let view = WKWebView(frame: .zero, configuration: configuration)
+            view.allowsLinkPreview = false
+            addSubview(view)
+            webPreview = view
+            webMask = nil
+            view.navigationDelegate = self
+            view.loadHTMLString(String(cString: html), baseURL: nil)
+        }
+        guard let view = webPreview else { return }
+        view.isHidden = webFrame[4] == 0
+        let frame = CGRect(x: CGFloat(webFrame[0]), y: CGFloat(webFrame[1]),
+                           width: CGFloat(webFrame[2]), height: CGFloat(webFrame[3]))
+        let resized = view.frame != frame
+        if resized { view.frame = frame }
+        let open = OnixHostWebMenu(&webMenu) != 0
+        view.isUserInteractionEnabled = !open
+        view.accessibilityElementsHidden = open
+        if !open {
+            view.layer.mask = nil
+            webMask = nil
+        } else if resized || webMask != webMenu {
+            let menu = CGRect(x: CGFloat(webMenu[0]), y: CGFloat(webMenu[1]),
+                              width: CGFloat(webMenu[2]), height: CGFloat(webMenu[3]))
+            let outline = UIBezierPath(rect: view.bounds)
+            outline.append(UIBezierPath(roundedRect: menu, cornerRadius: CGFloat(webMenu[4])))
+            let mask = CAShapeLayer()
+            mask.frame = view.bounds
+            mask.fillRule = .evenOdd
+            mask.path = outline.cgPath
+            view.layer.mask = mask
+            webMask = webMenu
+        }
+    }
+
+    func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
+        if view === webPreview { OnixHostWebLoaded(webRevision, 1) }
+    }
+
+    func webView(_ view: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        if view === webPreview { OnixHostWebLoaded(webRevision, 0) }
+    }
+
+    func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if view === webPreview { OnixHostWebLoaded(webRevision, 0) }
+    }
+
+    func webViewWebContentProcessDidTerminate(_ view: WKWebView) {
+        if view === webPreview { OnixHostWebLoaded(webRevision, 0) }
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {

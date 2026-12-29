@@ -22,6 +22,29 @@ import java.util.TimeZone;
 
 public final class MainActivity extends Activity {
     private OnixSurfaceView surfaceView;
+    private boolean workspaceHandlesBack;
+    private android.window.OnBackInvokedCallback workspaceBackCallback;
+
+    void setWorkspaceBackEnabled(boolean enabled) {
+        if (enabled == workspaceHandlesBack) return;
+        workspaceHandlesBack = enabled;
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (enabled) {
+                workspaceBackCallback = OneachNative::workspaceBack;
+                getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                        android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, workspaceBackCallback);
+            } else {
+                getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(workspaceBackCallback);
+                workspaceBackCallback = null;
+            }
+        }
+    }
+
+    @Override public void onBackPressed() {
+        if (workspaceHandlesBack) OneachNative.workspaceBack();
+        else super.onBackPressed();
+    }
+
     private final BroadcastReceiver timeZoneChanges = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             syncTimeZone();

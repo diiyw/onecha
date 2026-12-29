@@ -155,6 +155,14 @@ func (m *Mod) flushReplies() {
 	}
 	if m.drawerPage == drawerHistory {
 		for _, chat := range changes.finished {
+			if chat.project != m.settings.ActiveProject {
+				continue
+			}
+			if file, _ := historyFile(chat); file != "" {
+				m.renderProjectHeader()
+				m.renderHistory()
+				break
+			}
 			if preview, ok := m.document.FindByID("history-preview-" + chat.id); ok {
 				preview.SetText(chat.historyPreview(m.settings.Language))
 			}

@@ -21,6 +21,10 @@ import (
 // Both the drawer and each new tool runtime resolve the same first file root.
 // The Android DocumentsProvider publishes only files/workspace, never files/oneach.
 func (m *Mod) workspaceDir() (string, error) {
+	return m.projectDir(m.settings.ActiveProject)
+}
+
+func (m *Mod) defaultWorkspaceDir() (string, error) {
 	if len(m.settings.FileRoots) > 0 {
 		if strings.TrimSpace(m.settings.FileRoots[0]) == "" {
 			return "", appError("workspace.invalid")
@@ -179,6 +183,7 @@ func copyWorkspaceFile(from, to *os.Root, source, dest string) error {
 type workspacePreview struct {
 	info       os.FileInfo
 	text       string
+	html       string
 	pixels     *image.RGBA
 	renderErr  error
 	moreDetail bool
@@ -186,6 +191,11 @@ type workspacePreview struct {
 
 func svgFile(name string) bool {
 	return strings.EqualFold(filepath.Ext(name), ".svg")
+}
+
+func htmlFile(name string) bool {
+	ext := filepath.Ext(name)
+	return strings.EqualFold(ext, ".html") || strings.EqualFold(ext, ".htm")
 }
 
 func markdownFile(name string) bool {
@@ -198,7 +208,13 @@ func markdownFile(name string) bool {
 
 func readWorkspacePreview(root *os.Root, path string) (*workspacePreview, error) {
 	p, err := readWorkspaceFile(root, path)
-	if err == nil && svgFile(path) && p.pixels == nil {
+	if err != nil || p.pixels != nil {
+		return p, err
+	}
+	switch {
+	case htmlFile(path) && p.text != "":
+		p.html, p.renderErr = workspaceHTML(root, filepath.Dir(path), p.text)
+	case svgFile(path):
 		// Keep malformed SVGs editable so the user can repair the source.
 		p.pixels, p.renderErr = renderWorkspaceSVG(p.text, true)
 		p.moreDetail = p.pixels != nil

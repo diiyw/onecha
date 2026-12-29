@@ -15,6 +15,8 @@ import (
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
+const detailSide = 3072
+
 type imageCanvas struct {
 	box      htmlui.Rect
 	fit, pan mgl32.Vec2
@@ -166,6 +168,12 @@ func (m *Mod) drawImageCanvas(c *imageCanvas) {
 	m.node("ws-zoom-fit").SetText(fmt.Sprintf("%.0f%%", c.zoom*100))
 }
 
+func (m *Mod) showPreviewImage(p *workspacePreview, name string) {
+	m.setWorkspacePixels(p.pixels)
+	m.node("ws-image").SetAttribute("src", thumbPrefix+"workspace")
+	m.node("ws-image").SetAttribute("alt", name)
+}
+
 func (m *Mod) setWorkspacePixels(pixels *image.RGBA) {
 	texture := graphics.TextureFromOwnedImage(pixels, graphics.TextureOptions{Mipmap: true, Usage: graphics.ResourceUsageDefault})
 	m.images.forget("workspace")
@@ -181,7 +189,6 @@ func (m *Mod) loadImageDetail() {
 	p.moreDetail = false
 	dir, path := w.root, filepath.Join(w.dir, p.info.Name())
 	go func() {
-		const detailSide = 3072
 		var pixels *image.RGBA
 		if p.text != "" {
 			pixels, _ = rasterizeWorkspaceSVG(p.text, detailSide, detailSide)

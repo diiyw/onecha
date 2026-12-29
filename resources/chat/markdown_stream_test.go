@@ -2,6 +2,7 @@ package chat
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -81,6 +82,8 @@ func TestStreamingMarkdownMatchesFullRender(t *testing.T) {
 	m, transcript := newStreamingChat(t)
 	full, fullTranscript := newStreamingChat(t)
 	full.active.cancel = nil
+	// Retained links keep their IDs while a fresh render allocates new ones.
+	linkID := regexp.MustCompile(`id="web-link-[0-9]+"`)
 	snapshot := func(m *Mod, transcript htmlui.Node) (string, string) {
 		t.Helper()
 		if err := m.context.Content().SyncHTML(); err != nil {
@@ -90,7 +93,7 @@ func TestStreamingMarkdownMatchesFullRender(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return markup, m.messageText[m.answerView.parts[0].row]
+		return linkID.ReplaceAllString(markup, `id="web-link-#"`), m.messageText[m.answerView.parts[0].row]
 	}
 	for _, fragment := range []string{
 		"# 标题\n\n参见 [example][ref]。\n\n正文", "内容", " 🔥", " **加粗", "**",

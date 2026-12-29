@@ -3,13 +3,9 @@ package chat
 import (
 	"net/url"
 	"path/filepath"
-	"strconv"
 	"strings"
 
-	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/module"
-	"github.com/onix-engine/onix/scene"
-	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
 const workspaceLinkPrefix = "workspace-file-"
@@ -94,11 +90,8 @@ func (l *workspaceLinks) link(node module.HTMLNode, path string) {
 	if path == "" {
 		return
 	}
-	l.m.workspaceLinkID++
-	node.SetAttribute("id", workspaceLinkPrefix+strconv.FormatUint(l.m.workspaceLinkID, 10))
+	l.m.markLink(node, workspaceLinkPrefix)
 	node.SetAttribute("data-workspace-path", path)
-	node.SetAttribute("role", "link")
-	node.SetAttribute("tabindex", "0")
 }
 
 func (l *workspaceLinks) linkURL(node module.HTMLNode, u *url.URL) {
@@ -179,46 +172,7 @@ func (l *workspaceLinks) setText(templates, parent module.HTMLNode, text string)
 	appendPart("span", text, "")
 }
 
-// Onix emits HTML clicks for form controls. Inline text and images instead
-// point to their focus owner, shared by all the lines of a wrapped link.
-func (m *Mod) activateWorkspaceLink(event module.Input) bool {
-	if m.selection != nil {
-		return false
-	}
-	c := m.context.Content()
-	var target htmlui.Focusable
-	switch event.Event.Kind {
-	case scene.InputEventTap:
-		owner, ok := m.context.Get[htmlui.FocusOwner](event.Target)
-		if !ok {
-			return false
-		}
-		target, _ = c.Get[htmlui.Focusable](owner.Entity)
-	case scene.InputEventKeyDown:
-		if event.Event.Key != input.KeyEnter {
-			return false
-		}
-		target, _ = c.Get[htmlui.Focusable](c.FocusedControl())
-	default:
-		return false
-	}
-	if !strings.HasPrefix(target.ID, workspaceLinkPrefix) {
-		return false
-	}
-	m.openWorkspaceLink(target.ID)
-	return true
-}
-
-func (m *Mod) openWorkspaceLink(id string) {
-	if m.loadingDir || m.drawerPage != drawerClosed || m.picker != pickerClosed {
-		return
-	}
-	c := m.context.Content()
-	link, ok := c.HTMLNode(c.Root(), id)
-	if !ok {
-		return
-	}
-	name, _ := link.Attribute("data-workspace-path")
+func (m *Mod) openWorkspaceLink(name string) {
 	path, err := workspaceTarget(".", name)
 	if err != nil {
 		return

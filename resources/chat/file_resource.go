@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -348,24 +349,38 @@ func replaceRootFile(root *os.Root, name, text string, original os.FileInfo) err
 	return root.Rename(tmp, name)
 }
 
-type skillSource struct{ root, text string }
+type skillSource struct{ root, path, text string }
+
+func collectSkills(found map[string]skillSource, dir, subdir string) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	entries, _ := fs.ReadDir(root.FS(), subdir)
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if _, ok := found[name]; ok {
+			continue
+		}
+		path := filepath.Join(subdir, name, "SKILL.md")
+		if info, err := root.Stat(path); err == nil && info.Mode().IsRegular() {
+			found[name] = skillSource{root: dir, path: path}
+		}
+	}
+}
 
 func (r *toolRuntime) skills() map[string]skillSource {
 	found := map[string]skillSource{}
 	for _, dir := range r.skillRoots {
-		entries, _ := os.ReadDir(dir)
-		for _, e := range entries {
-			if !e.IsDir() {
-				continue
-			}
-			name := e.Name()
-			if _, ok := found[name]; ok {
-				continue
-			}
-			if info, err := os.Stat(filepath.Join(dir, name, "SKILL.md")); err == nil && info.Mode().IsRegular() {
-				found[name] = skillSource{root: dir}
-			}
-		}
+		collectSkills(found, dir, ".")
+	}
+	if len(r.fileRoots) > 0 {
+		// Resolve .skills inside the workspace even when it is a symlink.
+		collectSkills(found, r.fileRoots[0], ".skills")
 	}
 	for _, p := range r.plugins {
 		if p.Enabled {
@@ -387,7 +402,7 @@ func (r *toolRuntime) readSkill(name string) (string, error) {
 	if src.root == "" {
 		return src.text, nil
 	}
-	f, err := os.OpenInRoot(src.root, filepath.Join(name, "SKILL.md"))
+	f, err := os.OpenInRoot(src.root, src.path)
 	if err != nil {
 		return "", err
 	}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -52,6 +53,74 @@ func TestWorkspaceToolRoot(t *testing.T) {
 	root, err := m.workspaceDir()
 	if err != nil || root != m.settings.FileRoots[0] || custom.fileRoots[0] != root || custom.fileRoots[1] != dir {
 		t.Fatal(root, custom.fileRoots, err)
+	}
+}
+
+func TestWorkspaceSkills(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	m := &Mod{store: &store{path: filepath.Join(home, "private", "settings.json")}}
+	r := m.toolRuntime()
+	defer r.close()
+	writeSkill := func(root, name, text string) {
+		t.Helper()
+		dir := filepath.Join(root, name)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	workspace := filepath.Join(home, "Documents", "Oneach")
+	writeSkill(filepath.Join(workspace, ".skills"), "review", "Default workspace")
+	writeSkill(filepath.Join(workspace, "skills"), "ignored", "Missing dot")
+	list, err := callTool(t, r, "list", map[string]string{"command": "extension-tools"})
+	if err != nil || !strings.Contains(list, `{"schema":"skill","host":"review"}`) || strings.Contains(list, "ignored") {
+		t.Fatal(list, err)
+	}
+	req := useRequest{Schema: "skill", Host: "review"}
+	if got, err := callTool(t, r, "use", req); err != nil || got != "Default workspace" {
+		t.Fatal(got, err)
+	}
+
+	custom := t.TempDir()
+	m.settings.FileRoots = []string{custom, workspace}
+	m.settings.Plugins = []Plugin{{Enabled: true, Skills: map[string]string{"review": "Plugin"}}}
+	r2 := m.toolRuntime()
+	defer r2.close()
+	if got, err := callTool(t, r2, "use", req); err != nil || got != "Plugin" {
+		t.Fatal(got, err)
+	}
+	writeSkill(filepath.Join(custom, ".skills"), "review", "Custom workspace")
+	if got, err := callTool(t, r2, "use", req); err != nil || got != "Custom workspace" {
+		t.Fatal(got, err)
+	}
+	writeSkill(filepath.Join(home, "private", "skills"), "review", "Settings")
+	if got, err := callTool(t, r2, "use", req); err != nil || got != "Settings" {
+		t.Fatal(got, err)
+	}
+}
+
+func TestWorkspaceSkillsStayInWorkspace(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks require privileges")
+	}
+	dir, outside := t.TempDir(), t.TempDir()
+	if err := os.Mkdir(filepath.Join(outside, "escape"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "escape", "SKILL.md"), []byte("private"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, ".skills")); err != nil {
+		t.Fatal(err)
+	}
+	r := (&Mod{settings: Settings{FileRoots: []string{dir}}}).toolRuntime()
+	defer r.close()
+	if _, ok := r.skills()["escape"]; ok {
+		t.Fatal("discovered a skill outside the workspace")
 	}
 }
 

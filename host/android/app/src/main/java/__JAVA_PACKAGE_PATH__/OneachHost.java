@@ -7,6 +7,9 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.ImageDecoder;
 import android.provider.MediaStore;
 import android.os.Build;
 import android.net.Uri;
@@ -20,6 +23,7 @@ import android.webkit.MimeTypeMap;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.util.concurrent.ExecutorService;
@@ -48,6 +52,7 @@ public final class OneachHost {
 	private static final int KIND_EXPORT_FILE = 11;
 	private static final int KIND_SAVE_DOWNLOAD = 12;
 	private static final int KIND_NOTIFICATION_PERMISSION = 13;
+	private static final int KIND_OPEN_WEB_URL = 14;
 	private static final int REQUEST_EXPORT = 4109;
 	private static File exportFile;
 
@@ -61,6 +66,7 @@ public final class OneachHost {
 	private static long handledSequence = 0;
 	private static long pendingSequence = 0;
 	private static boolean busy = false;
+	private static boolean chatPick;
 	private static String updatePayload;
 
 	private OneachHost() {}
@@ -109,6 +115,9 @@ public final class OneachHost {
 			case KIND_INSTALL_UPDATE:
 				startUpdate(sequence, OneachNative.hostCommandText());
 				break;
+			case KIND_OPEN_WEB_URL:
+				openWebURL(sequence, OneachNative.hostCommandText());
+				break;
 			case KIND_NOTIFICATION_PERMISSION:
 				ReplyNotifications.requestPermission(activity);
 				OneachNative.hostComplete(sequence, 0, "", null, 0);
@@ -119,6 +128,20 @@ public final class OneachHost {
 			default:
 				OneachNative.hostComplete(sequence, 1, "unknown host command", null, 0);
 				break;
+		}
+	}
+
+	private static void openWebURL(long sequence, String target) {
+		try {
+			Uri uri = Uri.parse(target).normalizeScheme();
+			if (!("http".equals(uri.getScheme()) || "https".equals(uri.getScheme()))
+					|| uri.getHost() == null || uri.getHost().isEmpty()) {
+				throw new IllegalArgumentException("Invalid web URL");
+			}
+			activity.startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE));
+			OneachNative.hostComplete(sequence, 0, "", null, 0);
+		} catch (RuntimeException error) {
+			OneachNative.hostComplete(sequence, 1, error.toString(), null, 0);
 		}
 	}
 
@@ -221,6 +244,7 @@ public final class OneachHost {
 	}
 
 	private static void startPick(String type) {
+		chatPick = "chat".equals(OneachNative.hostCommandText());
 		if (activity == null) {
 			OneachNative.hostComplete(pendingSequence, 1, "host activity is unavailable", null, 0);
 			return;
@@ -274,15 +298,59 @@ public final class OneachHost {
 			});
 			return true;
 		}
+		final boolean forChat = chatPick;
 		worker.execute(() -> {
 			try {
 				byte[] bytes = read(uri);
+				if (forChat) bytes = chatImage(bytes);
 				OneachNative.hostComplete(sequence, 0, displayName(uri), bytes, bytes.length);
 			} catch (Exception error) {
 				OneachNative.hostComplete(sequence, 1, String.valueOf(error), null, 0);
 			}
 		});
 		return true;
+	}
+
+	// Let the platform decode HEIF, AVIF and other installed bitmap formats.
+	// Leave ordinary files and formats handled directly by Go intact.
+	private static byte[] chatImage(byte[] data) {
+		BitmapFactory.Options options = new BitmapFactory.Options();
+		options.inJustDecodeBounds = true;
+		BitmapFactory.decodeByteArray(data, 0, data.length, options);
+		String type = options.outMimeType;
+		if (type == null && Build.VERSION.SDK_INT < 28) return data;
+		if (("image/jpeg".equals(type) || "image/png".equals(type) ||
+				"image/webp".equals(type) || "image/gif".equals(type)) &&
+				(long) options.outWidth * options.outHeight <= 24000000) return data;
+		Bitmap bitmap = null;
+		try {
+			if (Build.VERSION.SDK_INT >= 28) {
+				bitmap = decodeChatImage(data);
+			} else {
+				options.inJustDecodeBounds = false;
+				int side = Math.max(options.outWidth, options.outHeight);
+				options.inSampleSize = 1;
+				while (side / options.inSampleSize > 3072) options.inSampleSize *= 2;
+				bitmap = BitmapFactory.decodeByteArray(data, 0, data.length, options);
+			}
+			if (bitmap == null) return data;
+			ByteArrayOutputStream output = new ByteArrayOutputStream();
+			return bitmap.compress(Bitmap.CompressFormat.PNG, 100, output) ? output.toByteArray() : data;
+		} catch (java.io.IOException | RuntimeException unsupported) {
+			return data;
+		} finally {
+			if (bitmap != null) bitmap.recycle();
+		}
+	}
+
+	@android.annotation.TargetApi(28)
+	private static Bitmap decodeChatImage(byte[] data) throws java.io.IOException {
+		return ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(data)), (decoder, info, source) -> {
+			decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+			int w = info.getSize().getWidth(), h = info.getSize().getHeight();
+			double scale = 3072.0 / Math.max(w, h);
+			if (scale < 1) decoder.setTargetSize(Math.max(1, (int)(w * scale)), Math.max(1, (int)(h * scale)));
+		});
 	}
 
 	private static byte[] read(Uri uri) throws Exception {

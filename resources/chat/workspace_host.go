@@ -24,7 +24,7 @@ func (m *Mod) workspaceRequest(kind host.Kind, path string, done func(host.Resul
 	}
 	w.busy = true
 	m.hostPoll = host.Issue(kind, base64.StdEncoding.EncodeToString([]byte(path)))
-	m.workspaceHost = func(result host.Result) {
+	m.hostDone = func(result host.Result) {
 		if m.workspace != w {
 			return
 		}
@@ -164,8 +164,8 @@ func (m *Mod) exportWorkspace(download bool) {
 			kind = host.KindSaveDownload
 		}
 		m.workspaceRequest(kind, filepath.Join(dir, name), saved)
-		if done := m.workspaceHost; done != nil {
-			m.workspaceHost = func(result host.Result) {
+		if done := m.hostDone; done != nil {
+			m.hostDone = func(result host.Result) {
 				os.RemoveAll(dir)
 				done(result)
 			}

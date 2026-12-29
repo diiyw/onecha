@@ -237,20 +237,9 @@ func readWorkspaceFileAtSize(root *os.Root, path string, maxSide int) (*workspac
 		return nil, err
 	}
 	if decodeErr == nil {
-		w, h := cfg.Width, cfg.Height
-		if w <= 0 || h <= 0 || w > 24_000_000/h {
-			return nil, appError("workspace.tooLarge")
-		}
-		src, _, err := image.Decode(io.LimitReader(f, maxImageBytes))
-		if err != nil {
+		if err := p.decodeImage(io.LimitReader(f, maxImageBytes), cfg, maxSide); err != nil {
 			return nil, err
 		}
-		if side := max(w, h); side > maxSide {
-			p.moreDetail = true
-			w, h = max(1, w*maxSide/side), max(1, h*maxSide/side)
-		}
-		p.pixels = image.NewRGBA(image.Rect(0, 0, w, h))
-		draw.ApproxBiLinear.Scale(p.pixels, p.pixels.Bounds(), src, src.Bounds(), draw.Src, nil)
 		return p, nil
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxResourceBytes+1))
@@ -265,4 +254,22 @@ func readWorkspaceFileAtSize(root *os.Root, path string, maxSide int) (*workspac
 	}
 	p.text = string(data)
 	return p, nil
+}
+
+func (p *workspacePreview) decodeImage(r io.Reader, cfg image.Config, maxSide int) error {
+	w, h := cfg.Width, cfg.Height
+	if w <= 0 || h <= 0 || w > 24_000_000/h {
+		return appError("workspace.tooLarge")
+	}
+	src, _, err := image.Decode(r)
+	if err != nil {
+		return err
+	}
+	if side := max(w, h); side > maxSide {
+		p.moreDetail = p.info != nil && maxSide < detailSide
+		w, h = max(1, w*maxSide/side), max(1, h*maxSide/side)
+	}
+	p.pixels = image.NewRGBA(image.Rect(0, 0, w, h))
+	draw.ApproxBiLinear.Scale(p.pixels, p.pixels.Bounds(), src, src.Bounds(), draw.Src, nil)
+	return nil
 }

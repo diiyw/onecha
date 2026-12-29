@@ -2,12 +2,8 @@ package chat
 
 import (
 	"crypto/rand"
-	"encoding/json"
-	"path/filepath"
 	"slices"
 	"strings"
-
-	"github.com/diiyw/oneach/resources/chat/host"
 )
 
 // applyResult applies one background outcome on the Onix thread.
@@ -306,44 +302,9 @@ func (m *Mod) applyDone(result workerResult) {
 	}
 }
 
-// applyHostResult handles one native bridge reply.
-func (m *Mod) applyHostResult(result host.Result) {
-	if result.Err != nil {
-		m.node("settings-status").SetText(m.tr("host.failed", result.Err))
-		return
-	}
-	switch {
-	case strings.Contains(result.Text, "\x00attachment"):
-		m.addAttachment(result.Text, result.Data)
-	default:
-		if len(result.Data) > 0 {
-			m.addAttachment(result.Text, result.Data)
-		}
-	}
-}
-
-// addAttachment stores one picked file and schedules its thumbnail.
-func (m *Mod) addAttachment(name string, data []byte) {
-	chat := m.pickChat
-	if chat == nil {
-		chat = m.active
-	}
-	m.addAttachmentTo(chat, name, data)
-}
-
-func (m *Mod) addAttachmentTo(chat *conversation, name string, data []byte) {
-	if len(data) == 0 {
-		return
-	}
-	id := rand.Text()
-	mime := "application/octet-stream"
-	image := false
-	if kind := strings.TrimSpace(m.mimeOf(name, data)); kind != "" {
-		mime, image = kind, strings.HasPrefix(kind, "image/")
-	}
-	file := attachment{Name: name, MIME: mime, Data: data, Image: image}
-	if image {
-		file.ThumbURL = thumbPrefix + id
+func (m *Mod) attachFile(chat *conversation, file attachment) {
+	if file.Image {
+		file.ThumbURL = thumbPrefix + rand.Text()
 	}
 	chat.pending = append(chat.pending, file)
 	if chat == m.active {
@@ -363,34 +324,4 @@ func (m *Mod) removeAttachment(url string) {
 	m.images.forget(id)
 	m.renderAttachments()
 	m.updateComposer()
-}
-
-// mimeOf guesses a MIME type from the file name and magic bytes.
-func (m *Mod) mimeOf(name string, data []byte) string {
-	switch strings.ToLower(filepath.Ext(name)) {
-	case ".png":
-		return "image/png"
-	case ".jpg", ".jpeg":
-		return "image/jpeg"
-	case ".gif":
-		return "image/gif"
-	case ".webp":
-		return "image/webp"
-	case ".txt", ".md", ".json", ".csv", ".log", ".go", ".py", ".js", ".ts", ".html", ".css", ".xml", ".yaml", ".yml":
-		return "text/plain"
-	}
-	switch {
-	case len(data) > 8 && string(data[1:4]) == "PNG":
-		return "image/png"
-	case len(data) > 3 && data[0] == 0xFF && data[1] == 0xD8:
-		return "image/jpeg"
-	case len(data) > 3 && string(data[:3]) == "GIF":
-		return "image/gif"
-	case len(data) > 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WEBP":
-		return "image/webp"
-	}
-	if json.Valid(data) {
-		return "text/plain"
-	}
-	return ""
 }

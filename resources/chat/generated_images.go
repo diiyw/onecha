@@ -6,51 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"github.com/onix-engine/onix/window"
 )
-
-func (m *Mod) pickReferenceImage() {
-	if mobileHost() {
-		m.pick(true)
-		return
-	}
-	path, err := window.OpenFile(window.FileDialogOptions{
-		Title:   m.tr("image.addReference"),
-		Filters: []window.FileDialogFilter{{Name: m.tr("attachment.image"), Extensions: []string{"png", "jpg", "jpeg", "webp"}}},
-	})
-	if err != nil {
-		m.appendSystem(m.tr("chat.failed", err))
-		return
-	}
-	if path == "" {
-		return
-	}
-	chat := m.active
-	go func() {
-		var data []byte
-		f, err := os.Open(path)
-		if err == nil {
-			data, err = io.ReadAll(io.LimitReader(f, maxGeneratedBytes+1))
-			f.Close()
-		}
-		m.submit(workerResult{kind: "file", fileDone: func() {
-			if chat.deleted {
-				return
-			}
-			switch {
-			case err != nil:
-				m.chatNotice(chat, m.tr("chat.failed", err))
-			case len(data) > maxGeneratedBytes:
-				m.chatNotice(chat, m.tr("image.tooLarge"))
-			case len(data) == 0:
-				m.chatNotice(chat, m.tr("image.invalidReference"))
-			default:
-				m.addAttachmentTo(chat, filepath.Base(path), data)
-			}
-		}})
-	}()
-}
 
 func (m *Mod) renderGeneratedImages(v *view, msg message, live bool) {
 	container := m.child(v.row, "msg-files")
@@ -69,14 +25,10 @@ func (m *Mod) renderGeneratedImages(v *view, msg message, live bool) {
 	}
 	for _, file := range msg.Files {
 		id := strings.TrimPrefix(file.ThumbURL, thumbPrefix)
-		m.images.request(id, file.Data, true)
 		item := m.template("tpl-generated-image").Clone()
 		item.RemoveAttribute("id")
 		item.SetHidden(false)
-		img := m.child(item, "generated-preview")
-		img.RemoveAttribute("id")
-		img.SetAttribute("src", file.ThumbURL)
-		img.SetAttribute("alt", file.Name)
+		m.renderChatImage(m.child(item, "generated-preview"), file, true)
 		for _, action := range []string{"save", "reference"} {
 			button := m.child(item, "generated-"+action)
 			button.SetAttribute("id", "generated-"+action+"-"+id)
@@ -123,7 +75,7 @@ func (m *Mod) handleGeneratedImage(id string) {
 				}
 				// The composer owns its cropped thumbnail. Removing it must
 				// not evict the full-frame preview in the transcript.
-				m.addAttachmentTo(m.active, file.Name, file.Data)
+				m.attachFile(m.active, file)
 			}
 			return
 		}

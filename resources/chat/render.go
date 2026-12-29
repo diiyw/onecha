@@ -423,11 +423,9 @@ func (status toolStatus) labelKey() string {
 
 func (m *Mod) renderFile(parent module.HTMLNode, file attachment) {
 	if file.Image {
-		m.images.request(strings.TrimPrefix(file.ThumbURL, thumbPrefix), file.Data, false)
 		image := m.template("tpl-image").Clone()
 		parent.Append(image)
-		image.SetHidden(false)
-		image.SetAttribute("src", file.ThumbURL)
+		m.renderChatImage(image, file, false)
 		return
 	}
 	label := m.template("tpl-file").Clone()
@@ -446,9 +444,7 @@ func (m *Mod) renderAttachments() {
 		chip.SetHidden(false)
 		thumb := m.child(chip, "chip-thumb")
 		if file.Image {
-			m.images.request(strings.TrimPrefix(file.ThumbURL, thumbPrefix), file.Data, false)
-			thumb.SetHidden(false)
-			thumb.SetAttribute("src", file.ThumbURL)
+			m.renderChatImage(thumb, file, false)
 		}
 		m.child(chip, "chip-name").SetText(file.Name)
 		remove := m.child(chip, "chip-remove")

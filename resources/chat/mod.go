@@ -53,8 +53,8 @@ type workerResult struct {
 // The mobile host can transfer ownership of the reply queue while frames stop.
 type Mod struct {
 	workspace        *workspaceView
-	workspaceLinkID  uint64
-	workspaceHost    func(host.Result)
+	linkID           uint64
+	hostDone         func(host.Result)
 	context          *module.Context
 	document         module.HTMLNode
 	store            *store
@@ -71,7 +71,6 @@ type Mod struct {
 	clipboardDone    func(bool)
 	closed           chan struct{}
 	loadingDir       bool
-	pickChat         *conversation
 	settings         Settings
 	chats            []*conversation
 	active           *conversation
@@ -310,8 +309,8 @@ func (m *Mod) pollHost() {
 		m.node("open-language").RemoveAttribute("disabled")
 		return
 	}
-	if done := m.workspaceHost; done != nil {
-		m.workspaceHost = nil
+	if done := m.hostDone; done != nil {
+		m.hostDone = nil
 		done(result)
 	} else if m.updates.hostPending {
 		m.updates.hostPending = false
@@ -322,9 +321,6 @@ func (m *Mod) pollHost() {
 	} else if done := m.clipboardDone; done != nil {
 		m.clipboardDone = nil
 		done(result.Err == nil)
-	} else {
-		m.applyHostResult(result)
-		m.pickChat = nil
 	}
 	m.startSecretRequest()
 }
@@ -434,7 +430,7 @@ func (m *Mod) handle(event module.Input) {
 		}
 		return
 	}
-	if m.activateWorkspaceLink(event) {
+	if m.activateChatTarget(event) {
 		return
 	}
 	if event.Event.Kind == scene.InputEventKeyDown && event.Event.Key == input.KeyEscape && m.messageEditor != nil {
@@ -586,8 +582,7 @@ func (m *Mod) setDrawerOffset(offset float32) {
 }
 
 func (m *Mod) onClick(id string) {
-	if strings.HasPrefix(id, workspaceLinkPrefix) {
-		m.openWorkspaceLink(id)
+	if m.openChatTarget(id) {
 		return
 	}
 	if m.selection != nil {
@@ -702,7 +697,7 @@ func (m *Mod) onClick(id string) {
 		m.dismissDrawer(true)
 	case "attach":
 		if m.settings.activeProvider().imageMode() {
-			m.pickReferenceImage()
+			m.pick(true)
 		} else {
 			m.setAttachMenu(true)
 		}

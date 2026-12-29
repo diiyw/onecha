@@ -122,7 +122,8 @@ button { cursor: pointer; padding: 0; }
 .markdown hr { height: 1px; border: 0; background-color: #34415a; }
 .markdown code { padding: 1px 4px; border-radius: 4px; background-color: #0d1320; color: #bdd2ff; font-family: system-ui; font-size: .9em; }
 #transcript [data-workspace-path] { color: #aec8ff; text-decoration: underline; cursor: pointer; }
-#transcript [data-workspace-path]:focus-visible { outline: 2px solid #749aff; }
+#transcript [role="link"], img[role="button"] { cursor: pointer; }
+#transcript [role="link"]:focus-visible, img[role="button"]:focus-visible { outline: 2px solid #749aff; }
 .markdown pre, .markdown .table-scroll { max-width: 100%; overflow-x: auto; overflow-y: hidden; border: 1px solid #303d52; border-radius: 8px; }
 .markdown pre { padding: 9px 10px; background-color: #0d1320; white-space: pre; line-height: calc(1em + 5px); }
 .markdown pre code { padding: 0; background-color: transparent; }

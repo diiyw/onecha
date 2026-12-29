@@ -106,7 +106,9 @@ deleted file mode 100644
 
 ## 技能与插件
 
-在设置文件所在目录创建 `skills/review/SKILL.md` 即可通过 `{"schema":"skill","host":"review"}` 加载。技能内容作为工具结果进入本轮模型上下文。插件也可以随包提供技能。
+在当前工作空间创建 `.skills/review/SKILL.md`，无需额外配置。调用 `list({"command":"extension-tools"})` 可查看技能列表，调用 `use({"schema":"skill","host":"review"})` 可加载该技能。技能内容作为工具结果进入本轮模型上下文。配置了多个 `fileRoots` 时，只自动扫描第一个目录下的 `.skills/`。
+
+同名技能按以下顺序取第一个匹配项：`skillRoots` 中的目录（按配置顺序）、设置文件所在目录的 `skills/`、当前工作空间的 `.skills/`、已启用插件提供的技能。
 
 在「设置 → 插件」中添加 MCP。Streamable HTTP 填服务端点，桌面 stdio 填 JSON 数组，如 `["my-mcp-server","--workspace","/work/project"]`。模型通过 `list({"command":"extension-tools"})` 可以查看服务器发布的工具及其输入类型。`host` 可填列表中的服务名称，也可以填已配置 HTTP 服务的主机、端口和路径，例如端点为 `https://example.com/mcp` 时填 `example.com/mcp`。实际连接沿用配置中的完整端点。stdio 服务使用服务名称。
 

@@ -17,6 +17,7 @@ import (
 type workspaceView struct {
 	root, dir           string
 	fromChat            bool
+	attachment          *attachment
 	entries             []os.FileInfo
 	shown               int
 	selected            os.FileInfo
@@ -96,7 +97,7 @@ func (m *Mod) refreshWorkspace() {
 	if w.imageVisible() {
 		m.updateImageCanvas()
 	}
-	if w == nil || w.busy {
+	if w == nil || w.busy || w.attachment != nil {
 		return
 	}
 	if w.menuTrigger != "" {
@@ -208,19 +209,23 @@ func (m *Mod) renderWorkspace() {
 	list := !preview && !form && !w.fromChat
 	m.resetListScroll("ws-scroll")
 	title := m.tr("workspace.title")
-	if form {
+	if w.attachment != nil {
+		title = w.attachment.Name
+	} else if form {
 		title = m.tr("workspace." + w.form)
 	} else if preview {
 		title = w.selected.Name()
 	}
 	m.node("ws-title").SetText(title)
 	m.node("ws-refresh").SetHidden(!list)
-	m.node("ws-options").SetHidden(!preview)
+	m.node("ws-options").SetHidden(!preview || w.attachment != nil)
+	m.node("ws-info").SetHidden(w.attachment != nil)
+	m.node("ws-footer").SetHidden(w.attachment != nil)
 	m.node("ws-browser").SetHidden(!list)
 	m.node("ws-preview").SetHidden(!preview)
 	m.node("ws-form").SetHidden(!form)
 	m.node("ws-tools").SetHidden(!list)
-	m.node("ws-file-tools").SetHidden(!preview)
+	m.node("ws-file-tools").SetHidden(!preview || w.attachment != nil)
 	m.node("ws-form-tools").SetHidden(!form)
 	showImage := preview && w.preview.pixels != nil && !w.raw
 	m.node("ws-canvas").SetHidden(!showImage)
@@ -233,8 +238,8 @@ func (m *Mod) renderWorkspace() {
 	m.resetImageCanvas()
 	if preview {
 		img := w.preview.pixels != nil
-		md := w.selectedMarkdown()
-		svg := w.selectedSVG()
+		md := w.attachment == nil && w.selectedMarkdown()
+		svg := w.attachment == nil && w.selectedSVG()
 		m.node("ws-image").SetHidden(!img || w.raw)
 		m.node("ws-text").SetHidden((img || md) && !w.raw)
 		m.node("ws-markdown").SetHidden(!md || w.raw)
@@ -384,9 +389,7 @@ func (m *Mod) previewWorkspaceFile(path string) {
 		w.selected, w.preview, w.raw = p.info, p, false
 		m.node("ws-info").SetText(workspaceDetails(p.info, host.SystemTimeZone()))
 		if p.pixels != nil {
-			m.setWorkspacePixels(p.pixels)
-			m.node("ws-image").SetAttribute("src", thumbPrefix+"workspace")
-			m.node("ws-image").SetAttribute("alt", p.info.Name())
+			m.showPreviewImage(p, p.info.Name())
 		}
 		if p.pixels == nil || p.text != "" {
 			m.node("ws-text").SetText(p.text)
@@ -427,6 +430,16 @@ func (m *Mod) workspaceClick(id string) {
 		m.zoomWorkspaceImage(id)
 	case "ws-back", "ws-cancel":
 		m.workspaceBack()
+	default:
+		if w.attachment == nil {
+			m.workspaceFileClick(id)
+		}
+	}
+}
+
+func (m *Mod) workspaceFileClick(id string) {
+	w := m.workspace
+	switch id {
 	case "ws-refresh":
 		m.browseWorkspace(w.dir)
 	case "ws-reveal":

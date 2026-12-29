@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import UIKit
 import UniformTypeIdentifiers
 import UserNotifications
@@ -19,6 +20,7 @@ final class OneachHost: NSObject, UIDocumentPickerDelegate {
 	private static let kindOpenWorkspace: UInt64 = 10
 	private static let kindExportFile: UInt64 = 11
 	private static let kindNotificationPermission: UInt64 = 13
+	private static let kindOpenWebURL: UInt64 = 14
 
 	private static let maxPickBytes = 16 * 1024 * 1024
 	private static let keychainService = "oneach.secrets"
@@ -30,6 +32,7 @@ final class OneachHost: NSObject, UIDocumentPickerDelegate {
 	private var pendingSequence: UInt64 = 0
 	private var busy = false
 	private var workspacePicker = false
+	private var chatPick = false
 
 	func attach(_ view: UIView) {
 		hostView = view
@@ -82,6 +85,16 @@ final class OneachHost: NSObject, UIDocumentPickerDelegate {
 			let payload = Self.commandText()
 			queue.async { [weak self] in
 				self?.secret(sequence: sequence, kind: kind, payload: payload)
+			}
+		case Self.kindOpenWebURL:
+			guard let url = URL(string: Self.commandText()),
+			      let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+			      let host = url.host, !host.isEmpty else {
+				Self.complete(sequence, status: 1, text: "Invalid web URL")
+				return
+			}
+			UIApplication.shared.open(url) { opened in
+				Self.complete(sequence, status: opened ? 0 : 1, text: opened ? "" : "Could not open the web URL")
 			}
 		case Self.kindOpenUpdate:
 			guard let url = URL(string: Self.commandText()),
@@ -136,6 +149,7 @@ final class OneachHost: NSObject, UIDocumentPickerDelegate {
 	// MARK: - Picking
 
 	private func startPick(image: Bool) {
+		chatPick = Self.commandText() == "chat"
 		guard let presenter = presentingViewController() else {
 			Self.complete(pendingSequence, status: 1, text: "host view controller is unavailable")
 			return
@@ -160,6 +174,7 @@ final class OneachHost: NSObject, UIDocumentPickerDelegate {
 			Self.complete(sequence, status: 1, text: "cancelled")
 			return
 		}
+		let forChat = chatPick
 		queue.async {
 			let scoped = url.startAccessingSecurityScopedResource()
 			defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -168,11 +183,31 @@ final class OneachHost: NSObject, UIDocumentPickerDelegate {
 				guard data.count <= Self.maxPickBytes else {
 					throw HostError.tooLarge
 				}
-				Self.complete(sequence, status: 0, text: url.lastPathComponent, data: data)
+				Self.complete(sequence, status: 0, text: url.lastPathComponent,
+				              data: forChat ? Self.chatImage(data) : data)
 			} catch {
 				Self.complete(sequence, status: 1, text: String(describing: error))
 			}
 		}
+	}
+
+	// ImageIO also supports system-specific formats such as HEIC and camera RAW.
+	private static func chatImage(_ data: Data) -> Data {
+		guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+		      let identifier = CGImageSourceGetType(source),
+		      let type = UTType(identifier as String), type.conforms(to: .image) else { return data }
+		if [UTType.jpeg, .png, .gif, .webP].contains(type),
+		   let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+		   let width = properties[kCGImagePropertyPixelWidth] as? Int,
+		   let height = properties[kCGImagePropertyPixelHeight] as? Int,
+		   height > 0, width <= 24_000_000 / height { return data }
+		let options: [CFString: Any] = [
+			kCGImageSourceCreateThumbnailFromImageAlways: true,
+			kCGImageSourceCreateThumbnailWithTransform: true,
+			kCGImageSourceThumbnailMaxPixelSize: 3072
+		]
+		guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return data }
+		return UIImage(cgImage: image).pngData() ?? data
 	}
 
 	func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {

@@ -30,8 +30,7 @@ func validateImagePrompt(model string, user message) string {
 	}
 	total := 0
 	for _, file := range user.Files {
-		if !file.Image || (file.MIME != "image/png" && file.MIME != "image/jpeg" && file.MIME != "image/webp") ||
-			http.DetectContentType(file.Data) != file.MIME {
+		if !file.Image || len(file.Data) == 0 {
 			return "image.invalidReference"
 		}
 		total += len(file.Data)
@@ -43,6 +42,25 @@ func validateImagePrompt(model string, user message) string {
 }
 
 func (p ProviderConfig) imageRequest(ctx context.Context, key string, user message) (*http.Request, error) {
+	// Reference images may come from a chat draft or a previous generation.
+	// Convert on the request worker without changing the transcript's files.
+	user.Files = slices.Clone(user.Files)
+	remaining := maxGeneratedBytes
+	for i := range user.Files {
+		file := &user.Files[i]
+		data, kind, err := chatImageData(file.Data, false)
+		if err == image.ErrFormat {
+			return nil, appError("image.invalidReference")
+		}
+		if err != nil {
+			return nil, err
+		}
+		remaining -= len(data)
+		if remaining < 0 {
+			return nil, appError("image.tooLarge")
+		}
+		file.Data, file.MIME = data, kind
+	}
 	base, err := p.apiBase()
 	if err != nil {
 		return nil, err

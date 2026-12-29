@@ -256,20 +256,6 @@ func (m *Mod) setPrompt(value string) {
 // controlValue returns the latest value reported by a form control's events.
 func (m *Mod) controlValue(id string) string { return m.values[id] }
 
-// --- attachment picking ---------------------------------------------------
-
-func (m *Mod) pick(image bool) {
-	if m.hostPoll != 0 {
-		return
-	}
-	kind := host.KindPickFile
-	if image {
-		kind = host.KindPickImage
-	}
-	m.pickChat = m.active
-	m.hostPoll = host.Issue(kind, "")
-}
-
 const defaultSystemPrompt = `你是 Oneach 的助手。需要读取文件、查询当前信息、核实数据或执行操作时，如果有合适的工具，先调用工具，再根据结果推进任务。若用户要求执行操作，请在授权范围内实际执行。
 如果不确定有哪些扩展工具或技能，用 {"command":"extension-tools"} 调用 list 查找，然后选用与任务相关的工具。用户可以从「工作空间」查看你生成的文件。默认用相对路径保存到工作空间，告知用户文件名。文件操作调用 use，schema 填 fs。修改前先用 grep 或 read 定位原文，再用 patch 一次提交涉及的所有文件。
 根据工具结果继续处理，直到完成任务或遇到无法解决的阻碍。如果调用失败，先看错误信息，能修正参数或改用其他合适工具时继续尝试。最终答复应如实说明已完成和已验证的事项。

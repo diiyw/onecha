@@ -157,8 +157,8 @@ func TestImageModeConversation(t *testing.T) {
 		t.Fatal("missing generated image on reopen", markup("transcript"))
 	}
 	window.RegisterFileDialogBackend(func(_ *window.Context, options window.FileDialogOptions) ([]string, error) {
-		if len(options.Filters) == 0 {
-			t.Error("expected an image filter")
+		if len(options.Filters) != 0 {
+			t.Error("reference images must not be restricted by extension")
 		}
 		return saved, nil
 	})

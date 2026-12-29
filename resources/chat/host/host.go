@@ -31,6 +31,7 @@ const (
 	KindExportFile
 	KindSaveDownload
 	KindNotificationPermission
+	KindOpenWebURL
 )
 
 var ErrUnavailable = errors.New("host: native bridge is unavailable")

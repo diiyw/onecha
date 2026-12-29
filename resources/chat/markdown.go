@@ -93,7 +93,8 @@ func (s *markdownStream) retain(templates module.HTMLNode, root *uinode.Node, pl
 				if last > 0 {
 					plain.WriteString(s.plain[:s.blocks[last-1].end])
 				}
-				appendMarkdownChildren(templates, block.row, p, plain, nil, links)
+				links.setText(templates, block.row, p.Children[0].Data)
+				plain.WriteString(p.Children[0].Data)
 				plain.WriteString("\n\n")
 				block.end = plain.Len()
 				return start + 1
@@ -130,14 +131,14 @@ func (m *Mod) renderMarkdownStream(target module.HTMLNode, source string, stream
 		}
 	}
 	var plain strings.Builder
-	appendMarkdownChildren(templates, body, root, &plain, stream, links)
+	m.appendMarkdownChildren(templates, body, root, &plain, stream, links)
 	if stream != nil {
 		stream.body, stream.plain = body, plain.String()
 	}
 	m.messageText[target] = strings.TrimRight(plain.String(), "\n\t")
 }
 
-func appendMarkdownChildren(templates, parent module.HTMLNode, source *uinode.Node, plain *strings.Builder, stream *markdownStream, links *workspaceLinks) {
+func (m *Mod) appendMarkdownChildren(templates, parent module.HTMLNode, source *uinode.Node, plain *strings.Builder, stream *markdownStream, links *workspaceLinks) {
 	start := 0
 	if stream != nil {
 		start = stream.retain(templates, source, plain, links)
@@ -184,7 +185,10 @@ func appendMarkdownChildren(templates, parent module.HTMLNode, source *uinode.No
 			childLinks = nil
 			href := child.AttrValue("href")
 			if parsed, err := url.Parse(href); err == nil {
-				if parsed.Scheme == "http" || parsed.Scheme == "https" || parsed.Scheme == "mailto" {
+				if isWebURL(parsed) {
+					m.markLink(node, webLinkPrefix)
+					node.SetAttribute("href", href)
+				} else if parsed.Scheme == "mailto" {
 					node.SetAttribute("href", href)
 				} else if links != nil {
 					links.linkURL(node, parsed)
@@ -241,7 +245,7 @@ func appendMarkdownChildren(templates, parent module.HTMLNode, source *uinode.No
 			links.setText(templates, node, label)
 			plain.WriteString(label)
 		} else {
-			appendMarkdownChildren(templates, node, child, plain, nil, childLinks)
+			m.appendMarkdownChildren(templates, node, child, plain, nil, childLinks)
 		}
 		switch tag {
 		case "br", "li", "tr", "hr":

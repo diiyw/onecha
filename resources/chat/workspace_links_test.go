@@ -38,7 +38,7 @@ func TestWorkspaceLinksAfterCreate(t *testing.T) {
 		m.applyDelta(workerResult{chat: chat, text: fragment})
 		m.renderAnswer(chat)
 	}
-	first := workspaceLinkPrefix + strconv.FormatUint(m.workspaceLinkID, 10)
+	first := workspaceLinkPrefix + strconv.FormatUint(m.linkID, 10)
 	m.applyDelta(workerResult{chat: chat, text: "\n\n[查看](./docs/总结%201.md) 和 [源码](fs://read?file=docs/总结%201.md&lines=1,2)"})
 	m.renderAnswer(chat)
 	m.onClick("tool-group-toggle-0")

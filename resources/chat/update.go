@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os/exec"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -341,24 +340,13 @@ func (m *Mod) installUpdate() {
 		m.hostPoll = host.Issue(host.KindOpenUpdate, release.iosURL())
 	default:
 		go func() {
-			m.submit(workerResult{kind: "update-open", err: openReleasePage(release.pageURL())})
+			m.submit(workerResult{kind: "update-open", err: openDesktopURL(release.pageURL())})
 		}()
 		return
 	}
 	m.updates.hostPending = m.hostPoll != 0
 	if !m.updates.hostPending {
 		m.finishUpdate(host.ErrUnavailable)
-	}
-}
-
-func openReleasePage(target string) error {
-	switch runtime.GOOS {
-	case "windows":
-		return exec.Command("rundll32", "url.dll,FileProtocolHandler", target).Run()
-	case "darwin":
-		return exec.Command("open", target).Run()
-	default:
-		return exec.Command("xdg-open", target).Run()
 	}
 }
 

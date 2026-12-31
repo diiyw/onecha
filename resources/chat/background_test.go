@@ -59,7 +59,7 @@ func TestBackgroundStreamSavesWithoutFrames(t *testing.T) {
 	m.secrets["test"] = "local"
 	start := make(chan struct{})
 	const chunk = "data: {\"choices\":[{\"delta\":{\"content\":\"word \"}}]}\n\n"
-	count := cap(m.replies) * 10
+	const count = 320
 	m.llm.http.Transport = retryTransport(func(r *http.Request) (*http.Response, error) {
 		select {
 		case <-start:
@@ -103,6 +103,65 @@ func TestBackgroundStreamSavesWithoutFrames(t *testing.T) {
 	}
 	if m.enterBackground() != nil {
 		t.Fatal("idle chat requested background execution")
+	}
+}
+
+// Android can stop scheduling Choreographer callbacks before delivering
+// onPause. No UI frame or native reader is available during this transfer.
+func TestReplyContinuesAcrossFrameGap(t *testing.T) {
+	m, transcript := newStreamingChat(t)
+	chat := m.active
+	chat.id = "background"
+	m.chats = []*conversation{chat}
+	m.replyEvents = newReplyEvents()
+	before, _ := transcript.Serialize()
+	half, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := range 320 {
+			if i == 160 {
+				close(half)
+				select {
+				case <-resume:
+				case <-m.closed:
+					return
+				}
+			}
+			m.submit(workerResult{chat: chat, kind: "delta", text: "abc "})
+		}
+		m.submit(workerResult{chat: chat, kind: "done"})
+	}()
+	select {
+	case <-half:
+	case <-time.After(5 * time.Second):
+		t.Fatal("stream stalled between the last frame and onPause")
+	}
+	m.enterBackground()
+	close(resume)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("stream stalled without a notification listener")
+	}
+	checkReplyService(t, false)
+	saved, err := m.store.loadChat(chat.id, m.store.chatPath(chat.id))
+	if err != nil || saved.Messages[0].plainText() != strings.Repeat("abc ", 320) {
+		t.Fatalf("background history was not complete before resume: %v", err)
+	}
+	after, _ := transcript.Serialize()
+	if after != before {
+		t.Fatal("worker touched the paused renderer")
+	}
+	m.stopBackground()
+	// A delayed Android listener must still receive each saved ID exactly once.
+	m.submit(workerResult{chat: chat, kind: "done"})
+	if m.replyEvents.next() != chat.id || m.replyEvents.next() != "" {
+		t.Fatal("lost or duplicated a completion across resume")
+	}
+	m.drainResults()
+	after, _ = transcript.Serialize()
+	if !strings.Contains(after, "abc abc") {
+		t.Fatal("resume did not show the saved answer")
 	}
 }
 

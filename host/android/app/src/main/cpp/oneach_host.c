@@ -12,7 +12,7 @@ int OnixHostFrameFlags(void);
 void OnixHostWorkspaceBack(void);
 int OnixHostWebMenu(float *out);
 uint64_t OnixHostSetBackground(int background);
-char *OnixHostNextReply(uint64_t token);
+char *OnixHostNextReplyEvent(void);
 void OnixHostOpenReply(const char *id);
 int OnixHostImageTouch(int start, int count, float x, float y, float x2, float y2);
 int OnixHostCommandText(char *buffer, int capacity);
@@ -31,17 +31,17 @@ static char *onix_host_string(JNIEnv *env, jstring value) {
 	return copy;
 }
 
-JNIEXPORT jlong JNICALL
+JNIEXPORT void JNICALL
 __JNI_PACKAGE_PREFIX__OneachNative_setBackground(JNIEnv *env, jclass clazz, jboolean background) {
 	(void)env;
 	(void)clazz;
-	return (jlong)OnixHostSetBackground(background);
+	OnixHostSetBackground(background);
 }
 
 JNIEXPORT jstring JNICALL
-__JNI_PACKAGE_PREFIX__OneachNative_nextReply(JNIEnv *env, jclass clazz, jlong token) {
+__JNI_PACKAGE_PREFIX__OneachNative_nextReplyEvent(JNIEnv *env, jclass clazz) {
 	(void)clazz;
-	char *id = OnixHostNextReply((uint64_t)token);
+	char *id = OnixHostNextReplyEvent();
 	if (id == NULL) return NULL;
 	jstring value = (*env)->NewStringUTF(env, id);
 	free(id);

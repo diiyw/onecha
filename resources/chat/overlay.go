@@ -51,6 +51,9 @@ func (m *Mod) FrameUpdate(c *module.Context, _ module.Tick) error {
 		exit.end = clock.Elapsed + overlayExitDuration
 	}
 	if clock.Elapsed >= exit.end {
+		m.replyMu.Lock()
+		defer m.replyMu.Unlock()
+		m.flushReplies()
 		m.cancelOverlayExit()
 		exit.finish()
 	} else if m.wake != nil {

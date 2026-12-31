@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -20,7 +21,7 @@ import (
 	"github.com/diiyw/oneach/resources/chat/host"
 )
 
-// workerResult carries one background outcome back to the Onix thread.
+// workerResult carries a reply event or a job for the Onix thread.
 type workerResult struct {
 	fileDone     func()
 	thumbnail    *thumbnail
@@ -50,7 +51,8 @@ type workerResult struct {
 }
 
 // Mod owns the chat surface, its state, and the single-threaded UI updates.
-// The mobile host can transfer ownership of the reply queue while frames stop.
+// replyMu serializes worker changes to conversations with Onix callbacks.
+// Only the Onix thread renders, even when the worker finishes a turn.
 type Mod struct {
 	workspace        *workspaceView
 	projects         projectUI
@@ -65,7 +67,8 @@ type Mod struct {
 	download         *http.Client
 	images           *attachmentImages
 	results          chan workerResult
-	replies          chan workerResult
+	replyMu          sync.Mutex
+	replyEvents      *replyEvents
 	replyUI          replyChanges
 	background       atomic.Pointer[backgroundRun]
 	noticesAsked     bool
@@ -136,7 +139,6 @@ func (m *Mod) Install(c *module.Context) error {
 	m.download = newDownloadClient()
 	m.images = newAttachmentImages(m.submit)
 	m.results = make(chan workerResult, 32)
-	m.replies = make(chan workerResult, 32)
 	m.settings = m.store.load()
 	m.updates.startupPending = releaseVersionCode(appVersion) != 0
 	m.pluginDiscoveries = make(map[string]pluginDiscovery)
@@ -157,6 +159,7 @@ func (m *Mod) Install(c *module.Context) error {
 		m.wake = h.RequestRender
 	}
 	if runtime.GOOS == "android" {
+		m.replyEvents = androidReplies
 		m.loadingDir = true
 		m.hostPoll = host.Issue(host.KindFilesDir, "")
 		m.node("theme-toggle").SetAttribute("disabled", "")
@@ -187,7 +190,9 @@ func (m *Mod) Destroy(*module.Context) error {
 	if mobileHost() && mobileChat == m {
 		mobileChat = nil
 	}
-	m.stopBackground()
+	m.replyMu.Lock()
+	defer m.replyMu.Unlock()
+	m.endBackground()
 	m.workspace.cancelPress()
 	m.clearWorkspaceTiles()
 	m.closeWorkspaceWebView()
@@ -231,6 +236,8 @@ func (m *Mod) Destroy(*module.Context) error {
 // Update drains background results and native bridge replies on the Onix
 // thread. Background delivery never touches the UI.
 func (m *Mod) Update(*module.Context, module.Tick) error {
+	m.replyMu.Lock()
+	defer m.replyMu.Unlock()
 	if m.background.Load() != nil {
 		return nil
 	}
@@ -245,7 +252,7 @@ func (m *Mod) Update(*module.Context, module.Tick) error {
 			m.workspaceBack()
 		}
 		m.openRequestedReply()
-		if !m.noticesAsked && m.hostPoll == 0 && m.active.cancel != nil {
+		if runtime.GOOS == "ios" && !m.noticesAsked && m.hostPoll == 0 && m.active.cancel != nil {
 			m.noticesAsked = true
 			m.hostPoll = host.Issue(host.KindNotificationPermission, "")
 		}
@@ -266,8 +273,6 @@ func (m *Mod) Update(*module.Context, module.Tick) error {
 func (m *Mod) drainResults() {
 	for {
 		select {
-		case result := <-m.replies:
-			m.applyResult(result)
 		case result := <-m.results:
 			m.flushReplies()
 			m.applyResult(result)
@@ -279,14 +284,14 @@ func (m *Mod) drainResults() {
 }
 
 func (m *Mod) submit(result workerResult) {
-	queue := m.results
 	if result.chat != nil {
-		queue = m.replies
-	}
-	select {
-	case queue <- result:
-	case <-m.closed:
-		return
+		m.deliverReply(result)
+	} else {
+		select {
+		case m.results <- result:
+		case <-m.closed:
+			return
+		}
 	}
 	if m.wake != nil && m.background.Load() == nil {
 		m.wake()
@@ -365,6 +370,8 @@ func (m *Mod) OnMessage(_ *module.Context, msg module.Message) error {
 	if !ok {
 		return module.ErrType
 	}
+	m.replyMu.Lock()
+	defer m.replyMu.Unlock()
 	m.flushReplies()
 	m.handle(event)
 	return nil

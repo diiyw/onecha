@@ -14,8 +14,8 @@ public final class OneachNative {
 	static native int frameFlags();
 	static native void workspaceBack();
 	static native boolean webMenu(float[] rect);
-	static native long setBackground(boolean background);
-	static native String nextReply(long token);
+	static native void setBackground(boolean background);
+	static native String nextReplyEvent();
 	static native void openReply(String id);
 	static native boolean imageTouch(boolean start, int count, float x, float y, float x2, float y2);
 

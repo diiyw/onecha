@@ -1,5 +1,6 @@
 package __JAVA_PACKAGE__;
 
+import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -51,6 +52,7 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
     private boolean surfaceReady;
     private boolean resumed;
     private boolean rendering;
+    private boolean askedForNotifications;
     private final WindowInsetsControllerCompat systemBars;
     private boolean lightStatusBar;
     private int topInset;
@@ -187,7 +189,12 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
         NativeBridge.update();
         int flags = OneachNative.frameFlags();
         ((MainActivity) getContext()).setWorkspaceBackEnabled((flags & OneachNative.WORKSPACE_BACK) != 0);
-        ReplyService.sync(getContext(), (flags & OneachNative.REPLY_WORKING) != 0);
+        boolean working = (flags & OneachNative.REPLY_WORKING) != 0;
+        ReplyService.sync(getContext(), working);
+        if (working && !askedForNotifications && getContext() instanceof Activity activity) {
+            askedForNotifications = true;
+            ReplyNotifications.requestPermission(activity);
+        }
         boolean light = (flags & OneachNative.LIGHT_THEME) != 0;
         if (light != lightStatusBar) {
             systemBars.setAppearanceLightStatusBars(light);
@@ -228,18 +235,17 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
     }
 
     // The surface can disappear before onPause or return after onResume.
-    // Keep Go's background reader in charge until frames can drain replies.
+    // A surface transition affects rendering and the CPU grant only.
     private void syncFrameLoop() {
         boolean ready = resumed && surfaceReady && started;
         if (rendering == ready) return;
         rendering = ready;
         if (ready) {
-            OneachNative.setBackground(false);
-            ReplyService.resume(getContext());
+            ReplyService.setBackground(getContext(), false);
             Choreographer.getInstance().postFrameCallback(this);
         } else {
             Choreographer.getInstance().removeFrameCallback(this);
-            ReplyService.pause(getContext(), OneachNative.setBackground(true));
+            ReplyService.setBackground(getContext(), true);
         }
     }
 

@@ -28,20 +28,24 @@ final class ReplyNotifications {
         activity.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 4110);
     }
 
-    static void watch(Context context, long token, Runnable finished) {
+    // Started once by the main looper. The listener holds no Activity and
+    // sleeps in Go between events, including while the Surface is detached.
+    private static boolean watching;
+
+    static void watch(Context context, Runnable syncService) {
+        if (watching) return;
+        watching = true;
+        Context app = context.getApplicationContext();
         new Thread(() -> {
-            try {
-                String id;
-                while ((id = OneachNative.nextReply(token)) != null) {
-                    try {
-                        post(context, id);
-                    } catch (SecurityException e) {
-                        // Permission can change while the reply is in flight.
-                        Log.w("Oneach", "Reply notification unavailable", e);
-                    }
+            for (;;) {
+                String id = OneachNative.nextReplyEvent();
+                try {
+                    if (!id.isEmpty()) post(app, id);
+                } catch (RuntimeException e) {
+                    Log.w("Oneach", "Reply notification unavailable", e);
+                } finally {
+                    syncService.run();
                 }
-            } finally {
-                finished.run();
             }
         }, "OneachReplies").start();
     }

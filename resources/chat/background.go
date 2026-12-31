@@ -1,39 +1,66 @@
 package chat
 
-import "github.com/diiyw/oneach/resources/chat/host"
+import (
+	"sync"
 
-// Mobile lifecycle callbacks and Onix frames are serialized on the native
-// main thread. Workers only read the atomic background pointer in submit.
+	"github.com/diiyw/oneach/resources/chat/host"
+)
+
+// Mobile lifecycle callbacks and Onix frames share the native main thread.
 var mobileChat *Mod
 
+// Android has one native listener per process. It survives Activity changes
+// and can accept a completion before, during or after a lifecycle callback.
+// A blank ID asks the listener to recheck the foreground service state.
+var androidReplies *replyEvents
+
+type replyEvents struct {
+	ready *sync.Cond
+	ids   []string
+}
+
+func newReplyEvents() *replyEvents {
+	return &replyEvents{ready: sync.NewCond(&sync.Mutex{})}
+}
+
+func (q *replyEvents) push(id string) {
+	q.ready.L.Lock()
+	q.ids = append(q.ids, id)
+	q.ready.Signal()
+	q.ready.L.Unlock()
+}
+
+func (q *replyEvents) next() string {
+	q.ready.L.Lock()
+	defer q.ready.L.Unlock()
+	for len(q.ids) == 0 {
+		q.ready.Wait()
+	}
+	id := q.ids[0]
+	q.ids[0] = ""
+	q.ids = q.ids[1:]
+	return id
+}
+
 type backgroundRun struct {
-	stop      chan struct{}
-	stopped   chan struct{}
 	completed chan string
 }
 
-// enterBackground hands the conversation state to a single consumer. The
-// native waiter receives each saved reply ID immediately. Closing the channel
-// releases the OS grant when all turns are finished or waiting for the user.
+// Pausing changes the native execution grant and rendering, never the reader
+// of a model stream. Each pending turn can produce at most one completion.
 func (m *Mod) enterBackground() <-chan string {
+	m.replyMu.Lock()
+	defer m.replyMu.Unlock()
 	if m.background.Load() != nil {
 		return nil
 	}
 	m.cancelSelectionPress()
 	m.workspace.cancelPress()
-	run := &backgroundRun{stop: make(chan struct{}), stopped: make(chan struct{})}
+	run := &backgroundRun{}
 	m.background.Store(run)
-	pending, working := m.syncReplyStatus()
-	if pending == 0 {
-		close(run.stopped)
-		return nil
-	}
-	if working {
-		// No new turns can start while paused. Even if the OS refuses the
-		// service, every pending turn has room to finish without a reader.
+	if pending, working := m.syncReplyStatus(); working && m.replyEvents == nil {
 		run.completed = make(chan string, pending)
 	}
-	go m.consumeReplies(run)
 	return run.completed
 }
 
@@ -62,42 +89,49 @@ func (r *workerResult) changesReplyStatus() bool {
 	return false
 }
 
-func (m *Mod) consumeReplies(run *backgroundRun) {
-	defer close(run.stopped)
-	completed := run.completed
-	defer func() {
-		if completed != nil {
-			close(completed)
+// Called by the request goroutine. A full UI queue, a suspended frame loop
+// or a delayed lifecycle callback must not stop the next read or tool round.
+func (m *Mod) deliverReply(result workerResult) {
+	m.replyMu.Lock()
+	defer m.replyMu.Unlock()
+	select {
+	case <-m.closed:
+		return
+	default:
+	}
+	saved := m.applyReply(result)
+	if !result.changesReplyStatus() {
+		return
+	}
+	_, working := m.syncReplyStatus()
+	if m.replyEvents != nil {
+		id := ""
+		if saved && validReplyID(result.chat.id) {
+			id = result.chat.id
 		}
-	}()
-	for {
-		select {
-		case <-run.stop:
-			return
-		case result := <-m.replies:
-			if m.applyReply(result) && completed != nil {
-				completed <- result.chat.id
-			}
-			if result.changesReplyStatus() {
-				pending, working := m.syncReplyStatus()
-				if !working && completed != nil {
-					close(completed)
-					completed = nil
-				}
-				if pending == 0 {
-					return
-				}
-			}
+		m.replyEvents.push(id)
+		return
+	}
+	if run := m.background.Load(); run != nil && run.completed != nil {
+		if saved {
+			run.completed <- result.chat.id
+		}
+		if !working {
+			close(run.completed)
+			run.completed = nil
 		}
 	}
 }
 
-// Join before the next frame or input event can inspect conversation state.
 func (m *Mod) stopBackground() {
-	if run := m.background.Load(); run != nil {
-		close(run.stop)
-		<-run.stopped
-		m.background.Store(nil)
+	m.replyMu.Lock()
+	defer m.replyMu.Unlock()
+	m.endBackground()
+}
+
+func (m *Mod) endBackground() {
+	if run := m.background.Swap(nil); run != nil && run.completed != nil {
+		close(run.completed)
 	}
 }
 

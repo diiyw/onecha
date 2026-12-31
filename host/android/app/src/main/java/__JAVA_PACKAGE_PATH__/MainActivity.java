@@ -84,6 +84,7 @@ public final class MainActivity extends Activity {
 			ViewGroup.LayoutParams.MATCH_PARENT
 		));
 		NativeBridge.initPlatformServices(rootView);
+		ReplyService.attach(this);
 		OneachHost.attach(this);
         if (savedInstanceState == null) {
             ReplyNotifications.open(getIntent());

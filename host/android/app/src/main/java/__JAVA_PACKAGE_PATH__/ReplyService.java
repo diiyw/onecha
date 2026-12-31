@@ -29,7 +29,7 @@ public final class ReplyService extends Service {
     private static ReplyService running;
     private static boolean starting;
     private static boolean working;
-    private static long backgroundToken;
+    private static boolean background;
     private PowerManager.WakeLock wakeLock;
 
     // Start on the send frame while the user is still in the activity.
@@ -53,28 +53,24 @@ public final class ReplyService extends Service {
         }
     }
 
-    static void pause(Context context, long token) {
-        backgroundToken = token;
-        if (token == 0) {
-            sync(context, false);
-            return;
-        }
-        working = true;
-        start(context); // Fallback for an immediate app switch or a refused start.
-        if (running != null) running.acquireWakeLock();
+    static void attach(Context context) {
         Context app = context.getApplicationContext();
-        // Listen even if Android declined the service or promotion is delayed.
-        ReplyNotifications.watch(app, token, () -> MAIN.post(() -> {
-            if (backgroundToken != token) return;
-            backgroundToken = 0;
-            sync(app, false);
-        }));
+        ReplyNotifications.watch(app, () -> MAIN.post(() -> sync(app, isWorking())));
     }
 
-    static void resume(Context context) {
-        backgroundToken = 0;
-        if (running != null) running.releaseWakeLock();
-        sync(context, (OneachNative.frameFlags() & OneachNative.REPLY_WORKING) != 0);
+    private static boolean isWorking() {
+        return (OneachNative.frameFlags() & OneachNative.REPLY_WORKING) != 0;
+    }
+
+    static void setBackground(Context context, boolean paused) {
+        background = paused;
+        OneachNative.setBackground(paused);
+        sync(context, isWorking());
+        if (paused && working) start(context);
+        if (running != null) {
+            if (paused && working) running.acquireWakeLock();
+            else running.releaseWakeLock();
+        }
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -92,6 +88,7 @@ public final class ReplyService extends Service {
             .setContentTitle(getString(R.string.app_name))
             .setContentText(getString(R.string.reply_running))
             .setContentIntent(tap)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setOngoing(true)
             .setSilent(true);
         try {
@@ -106,8 +103,23 @@ public final class ReplyService extends Service {
         // promotion contract before stopping a late service start.
         running = this;
         if (!working) finish();
-        else if (backgroundToken != 0) acquireWakeLock();
+        else if (background) acquireWakeLock();
         return START_NOT_STICKY;
+    }
+
+    // Bound every acquisition, including long tool rounds. Never renew an
+    // abandoned service, a completed transfer or a request waiting on input.
+    private final Runnable renewWakeLock = () -> {
+        if (running == this && background && isWorking() && wakeLock != null) {
+            wakeLock.acquire(WAKE_TIMEOUT_MS);
+            scheduleRenewal();
+        } else {
+            releaseWakeLock();
+        }
+    };
+
+    private void scheduleRenewal() {
+        MAIN.postDelayed(renewWakeLock, WAKE_TIMEOUT_MS / 2);
     }
 
     private void acquireWakeLock() {
@@ -117,6 +129,7 @@ public final class ReplyService extends Service {
                 PowerManager.PARTIAL_WAKE_LOCK, "Oneach:ReplyService");
             wakeLock.setReferenceCounted(false);
             wakeLock.acquire(WAKE_TIMEOUT_MS);
+            scheduleRenewal();
         } catch (SecurityException e) {
             wakeLock = null;
             Log.w("Oneach", "Cannot keep the CPU awake for replies", e);
@@ -124,6 +137,7 @@ public final class ReplyService extends Service {
     }
 
     private void releaseWakeLock() {
+        MAIN.removeCallbacks(renewWakeLock);
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         wakeLock = null;
     }

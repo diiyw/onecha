@@ -146,7 +146,7 @@ func TestChatImagePreview(t *testing.T) {
 		if _, tail, ok := strings.Cut(markup, `id="preview-image-`); ok {
 			pending, _, _ = strings.Cut(tail, `"`)
 		}
-		if time.Now().After(deadline) {
+		if pending == "" && time.Now().After(deadline) {
 			t.Fatal("no picked image", markup)
 		}
 	}

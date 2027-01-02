@@ -2,6 +2,7 @@ package chat
 
 import (
 	"crypto/rand"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -12,11 +13,12 @@ import (
 	"unicode/utf8"
 )
 
-// The empty ID is the original workspace. Names are display labels, never paths.
+// The empty ID is the original workspace. Chats always refer to the stable ID.
 type Project struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Archived bool   `json:"archived,omitempty"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Archived    bool   `json:"archived,omitempty"`
+	NamedFolder bool   `json:"namedFolder,omitempty"`
 }
 
 type projectUI struct {
@@ -46,13 +48,46 @@ func (s Settings) project(id string) (Project, bool) {
 	return Project{}, false
 }
 
-// Keep project directories outside the legacy tool root. This also keeps
-// chat logs and API credentials outside every workspace exposed to the model.
-func (m *Mod) projectDir(id string) (string, error) {
-	if id == "" {
-		return m.defaultWorkspaceDir()
+// A project name must be a single portable directory component.
+func validProjectName(name string) bool {
+	return name != "" && name == strings.TrimSpace(name) && utf8.ValidString(name) &&
+		utf8.RuneCountInString(name) <= 40 && strings.IndexFunc(name, unicode.IsControl) < 0 &&
+		!strings.ContainsAny(name, `/\:*?"<>|`) && !strings.HasSuffix(name, ".") && filepath.IsLocal(name)
+}
+
+// Keep the old ID namespace reserved until all legacy directories have moved.
+func (s Settings) checkProjectName(id, name string) error {
+	if !validProjectName(name) {
+		return appError("project.invalid")
 	}
-	if !validReplyID(id) || m.loadingDir || m.store == nil || !filepath.IsAbs(m.store.path) {
+	if strings.EqualFold(name, chinese.text("project.default")) || strings.EqualFold(name, english.text("project.default")) {
+		return appError("project.duplicate")
+	}
+	for _, p := range s.Projects {
+		if p.ID != id && (strings.EqualFold(name, p.Name) || !p.NamedFolder && strings.EqualFold(name, p.ID)) {
+			return appError("project.duplicate")
+		}
+	}
+	return nil
+}
+
+func ensureProjectDir(dir string) error {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return appError("workspace.invalid")
+	}
+	return nil
+}
+
+// Keep project directories outside the legacy tool root.
+func (m *Mod) projectsBase() (string, error) {
+	if m.loadingDir || m.store == nil || !filepath.IsAbs(m.store.path) {
 		return "", appError("workspace.invalid")
 	}
 	base := filepath.Join(filepath.Dir(m.store.path), "projects")
@@ -63,20 +98,92 @@ func (m *Mod) projectDir(id string) (string, error) {
 		}
 		base = filepath.Join(home, "Documents", "Oneach Projects")
 	}
-	dir := filepath.Join(base, id)
-	for _, name := range []string{base, dir} {
-		if err := os.MkdirAll(name, 0700); err != nil {
+	return base, ensureProjectDir(base)
+}
+
+func (s Settings) currentProjectDir(base string, p Project) (string, error) {
+	name := p.ID
+	if p.NamedFolder {
+		if err := s.checkProjectName(p.ID, p.Name); err != nil {
 			return "", err
 		}
-		info, err := os.Lstat(name)
-		if err != nil {
-			return "", err
+		name = p.Name
+	}
+	dir := filepath.Join(base, name)
+	return dir, ensureProjectDir(dir)
+}
+
+func (m *Mod) projectDir(id string) (string, error) {
+	if id == "" {
+		return m.defaultWorkspaceDir()
+	}
+	p, ok := m.settings.project(id)
+	if !ok {
+		return "", appError("project.unavailable")
+	}
+	base, err := m.projectsBase()
+	if err != nil {
+		return "", err
+	}
+	current, err := m.settings.currentProjectDir(base, p)
+	if err != nil || p.NamedFolder {
+		return current, err
+	}
+
+	// Legacy names could contain path separators. Keep using the ID folder
+	// until a safe name is available, without adopting an unrelated directory.
+	if m.settings.checkProjectName(id, p.Name) != nil || m.projectRunning(id) {
+		return current, nil
+	}
+	dir := filepath.Join(base, p.Name)
+	if err := m.renameProjectFolder(id, current, dir); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return current, nil
 		}
-		if !info.IsDir() {
-			return "", appError("workspace.invalid")
-		}
+		return "", err
 	}
 	return dir, nil
+}
+
+// Publish the new name only after both the directory and settings have moved.
+func (m *Mod) renameProjectFolder(id, from, to string) error {
+	next := m.settings
+	next.Projects = slices.Clone(next.Projects)
+	for i, p := range next.Projects {
+		if p.ID == id {
+			next.Projects[i].Name = filepath.Base(to)
+			next.Projects[i].NamedFolder = true
+			break
+		}
+	}
+	if from != to {
+		if dest, err := os.Lstat(to); err == nil {
+			// A case-only rename can address the same directory on macOS.
+			src, err := os.Lstat(from)
+			if err != nil || !os.SameFile(src, dest) {
+				return os.ErrExist
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if err := os.Rename(from, to); err != nil {
+			return err
+		}
+	}
+	if err := m.store.save(next); err != nil {
+		if from != to {
+			return errors.Join(err, os.Rename(to, from))
+		}
+		return err
+	}
+	m.settings = next
+	return nil
+}
+
+func (m *Mod) projectRunning(id string) bool {
+	return slices.ContainsFunc(m.chats, func(c *conversation) bool {
+		return c.project == id && c.cancel != nil
+	})
 }
 
 func (m *Mod) hasOtherProject() bool {
@@ -179,35 +286,49 @@ func (m *Mod) switchProject(id string) error {
 
 func (m *Mod) saveProjectName(value string) error {
 	name := strings.TrimSpace(value)
-	if name == "" || utf8.RuneCountInString(name) > 40 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
-		return appError("project.invalid")
-	}
-	if strings.EqualFold(name, chinese.text("project.default")) || strings.EqualFold(name, english.text("project.default")) {
-		return appError("project.duplicate")
-	}
-	next := m.settings
-	next.Projects = slices.Clone(next.Projects)
 	edit := m.projects.editing
-	found := false
-	for i, p := range next.Projects {
-		if p.ID == edit {
-			next.Projects[i].Name = name
-			found = true
-		} else if strings.EqualFold(name, p.Name) {
-			return appError("project.duplicate")
-		}
+	if err := m.settings.checkProjectName(edit, name); err != nil {
+		return err
 	}
-	if edit == "" {
-		id := rand.Text()
-		if _, err := m.projectDir(id); err != nil {
+	base, err := m.projectsBase()
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(base, name)
+	if edit != "" {
+		p, ok := m.settings.project(edit)
+		if !ok {
+			return appError("project.unavailable")
+		}
+		if m.projectRunning(edit) {
+			return appError("project.running")
+		}
+		from, err := m.settings.currentProjectDir(base, p)
+		if err != nil {
 			return err
 		}
-		next.Projects = append(next.Projects, Project{ID: id, Name: name})
-		next.ActiveProject = id
-	} else if !found {
-		return appError("project.unavailable")
+		if err := m.renameProjectFolder(edit, from, dir); err != nil {
+			if errors.Is(err, os.ErrExist) {
+				return appError("workspace.exists")
+			}
+			return err
+		}
+		m.renderProjectTitle()
+		return nil
 	}
-	return m.saveProjects(next)
+	if err := os.Mkdir(dir, 0700); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return appError("workspace.exists")
+		}
+		return err
+	}
+	next := m.settings
+	next.ActiveProject = rand.Text()
+	next.Projects = append(slices.Clone(next.Projects), Project{ID: next.ActiveProject, Name: name, NamedFolder: true})
+	if err := m.saveProjects(next); err != nil {
+		return errors.Join(err, os.Remove(dir))
+	}
+	return nil
 }
 
 func (m *Mod) archiveProject(id string, archive bool) error {
@@ -221,10 +342,8 @@ func (m *Mod) archiveProject(id string, archive bool) error {
 			continue
 		}
 		if archive {
-			for _, c := range m.chats {
-				if c.project == id && c.cancel != nil {
-					return appError("project.running")
-				}
+			if m.projectRunning(id) {
+				return appError("project.running")
 			}
 			if next.ActiveProject == id {
 				next.ActiveProject = ""

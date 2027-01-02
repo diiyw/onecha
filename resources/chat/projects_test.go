@@ -95,6 +95,9 @@ func TestProjectLifecycleAndHistoryCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if filepath.Base(dir) != "海岛漫游" {
+		t.Fatal("expected project name as folder", dir)
+	}
 	note := filepath.Join(dir, "note.md")
 	if err := os.WriteFile(note, []byte("travel"), 0600); err != nil {
 		t.Fatal(err)
@@ -117,8 +120,21 @@ func TestProjectLifecycleAndHistoryCompatibility(t *testing.T) {
 	if !ok || p.Name != "行程安排" || saved.ActiveProject != id {
 		t.Fatal(saved)
 	}
-	if after, err := m.workspaceDir(); err != nil || after != dir {
-		t.Fatal("renaming moved files", err, after)
+	after, err := m.workspaceDir()
+	if err != nil || after != filepath.Join(filepath.Dir(dir), "行程安排") {
+		t.Fatal("folder did not follow project rename", err, after)
+	}
+	if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+		t.Fatal("old folder still exists", err)
+	}
+	note = filepath.Join(after, "note.md")
+	tools := m.toolRuntime()
+	defer tools.close()
+	if _, err := tools.applyGitPatch(t.Context(), "diff --git a/added.md b/added.md\nnew file mode 100644\n"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(after, "added.md")); err != nil {
+		t.Fatal("file tool did not write to renamed folder", err)
 	}
 	m.onClick("project-switch")
 	m.onClick("project-edit-" + id)
@@ -155,6 +171,115 @@ func TestProjectLifecycleAndHistoryCompatibility(t *testing.T) {
 	}
 	if err := m.archiveProject("", true); err == nil {
 		t.Fatal("default project must stay available")
+	}
+}
+
+func TestProjectLegacyFolderMigration(t *testing.T) {
+	m := projectHarness(t)
+	base, err := m.projectsBase()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id, name string
+		migrate  bool
+	}{
+		{"oldID", "学习 资料", true},
+		{"unsafeID", "../outside", false},
+		{"occupiedID", "occupied", false},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			m.settings.Projects = append(m.settings.Projects, Project{ID: tc.id, Name: tc.name})
+			if err := m.store.save(m.settings); err != nil {
+				t.Fatal(err)
+			}
+			old := filepath.Join(base, tc.id)
+			if err := os.Mkdir(old, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(old, "note.md"), []byte("original"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.name == "occupied" {
+				if err := os.Mkdir(filepath.Join(base, tc.name), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			dir, err := m.projectDir(tc.id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.settings = m.store.load()
+			p, ok := m.settings.project(tc.id)
+			if !ok || p.NamedFolder != tc.migrate || p.Name != tc.name {
+				t.Fatal("unexpected persisted project", p)
+			}
+			if tc.migrate {
+				if dir != filepath.Join(base, tc.name) {
+					t.Fatal(dir)
+				}
+			} else {
+				if dir != old {
+					t.Fatal("unsafe migration", dir)
+				}
+				m.projects.editing = tc.id
+				if err := m.saveProjectName("renamed-" + tc.id); err != nil {
+					t.Fatal(err)
+				}
+				dir = filepath.Join(base, "renamed-"+tc.id)
+			}
+			if _, err := os.Lstat(old); !os.IsNotExist(err) {
+				t.Fatal("old folder still exists", err)
+			}
+			m.settings = m.store.load()
+			if got, err := m.projectDir(tc.id); err != nil || got != dir {
+				t.Fatal(got, err)
+			}
+			if data, err := os.ReadFile(filepath.Join(dir, "note.md")); err != nil || string(data) != "original" {
+				t.Fatal("missing original file", err)
+			}
+		})
+	}
+}
+
+func TestProjectFolderConflictAndRollback(t *testing.T) {
+	m := projectHarness(t)
+	id := newTestProject(t, m, "Notes")
+	dir, err := m.workspaceDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "report.md"), []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	occupied := filepath.Join(filepath.Dir(dir), "Taken")
+	if err := os.Mkdir(occupied, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, edit := range []string{"", id} {
+		m.projects.editing = edit
+		if err := m.saveProjectName("Taken"); err == nil {
+			t.Fatal("accepted existing directory")
+		}
+	}
+	if entries, err := os.ReadDir(occupied); err != nil || len(entries) != 0 {
+		t.Fatal("modified unrelated directory", err)
+	}
+	m.store.path = filepath.Join(m.store.path, "unwritable.json")
+	for _, edit := range []string{id, ""} {
+		m.projects.editing = edit
+		if err := m.saveProjectName("New name"); err == nil {
+			t.Fatal("expected settings failure")
+		}
+		if _, err := os.Lstat(filepath.Join(filepath.Dir(dir), "New name")); !os.IsNotExist(err) {
+			t.Fatal("failed save left a directory", err)
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "report.md")); err != nil || string(data) != "keep" {
+		t.Fatal("rollback lost project file", err)
+	}
+	if p, ok := m.settings.project(id); !ok || p.Name != "Notes" || m.settings.ActiveProject != id {
+		t.Fatal("failed save changed settings", p)
 	}
 }
 
@@ -244,6 +369,10 @@ func TestProjectsRunningReplyAndAttachment(t *testing.T) {
 	c.Messages = []message{{Role: "user", Text: "check", Files: []attachment{{Name: "notes.txt", Data: []byte("hello attachment")}}}}
 	m.recordTurn(c)
 	c.cancel = func() {}
+	m.projects.editing = id
+	if err := m.saveProjectName("Busy"); err == nil {
+		t.Fatal("renamed a workspace during a reply")
+	}
 	if err := m.archiveProject(id, true); err == nil {
 		t.Fatal("archived running chat")
 	}
@@ -276,7 +405,7 @@ func TestProjectFailedSaveKeepsState(t *testing.T) {
 	newTestProject(t, m, "工作")
 	before := m.settings.ActiveProject
 	m.projects.editing = ""
-	for _, name := range []string{"工作", "Default project", "默认项目", strings.Repeat("长", 41)} {
+	for _, name := range []string{"工作", "Default project", "默认项目", strings.Repeat("长", 41), ".", "..", "../other", "a/b", `a\b`, "x:y", "bad.", "a\x00b"} {
 		if err := m.saveProjectName(name); err == nil {
 			t.Fatal("accepted invalid or duplicate project", name)
 		}

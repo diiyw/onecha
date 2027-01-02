@@ -83,6 +83,11 @@ func (m *Mod) sendUserMessage(user message, edit *messageEditor) {
 	chat.Messages = append(chat.Messages, answer)
 	m.answerView = m.appendMessage(answer, chat.answer, true)
 	m.scrollTranscript = true
+	// Resolve any legacy project folder before this reply pins its path.
+	var r *toolRuntime
+	if !user.ImageMode {
+		r = m.toolRuntime()
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	chat.cancel = cancel
 	chat.completionID++
@@ -117,7 +122,6 @@ func (m *Mod) sendUserMessage(user message, edit *messageEditor) {
 	for i := range completion.history {
 		completion.history[i].historyIndex += chat.summary.Through
 	}
-	r := m.toolRuntime()
 	r.approve = func(ctx context.Context, detail string) error { return m.confirmTool(ctx, detail, report) }
 	go m.runCompletion(ctx, apiKey, completion, channel.ProviderConfig, channel.Compaction[channel.Model], r, report)
 }

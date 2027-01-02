@@ -6,6 +6,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Rect;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.LocaleList;
 import android.text.Editable;
 import android.text.InputType;
@@ -21,6 +22,7 @@ import android.view.MotionEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.ExtractedText;
@@ -68,6 +70,7 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
         this.systemBars = systemBars;
         setFocusable(true);
         setFocusableInTouchMode(true);
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
         getHolder().addCallback(this);
         inputMethodManager = context.getSystemService(InputMethodManager.class);
         clipboard = context.getSystemService(ClipboardManager.class);
@@ -350,6 +353,29 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
     @Override
     public boolean onCheckIsTextEditor() {
         return textInputActive();
+    }
+
+    // Advertise insertion at the current selection without exposing field contents.
+    @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        if (textInputActive() && isFocused() && currentInputConnection != null) {
+            info.setEditable(true);
+            info.setPassword(currentInputConnection.password);
+            info.getExtras().putInt("onrdp.action.COMMIT_TEXT", R.id.commit_text);
+            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.commit_text, null));
+        }
+    }
+
+    @Override public boolean performAccessibilityAction(int action, Bundle arguments) {
+        if (action != R.id.commit_text) {
+            return super.performAccessibilityAction(action, arguments);
+        }
+        if (!resumed || !hasWindowFocus() || !isFocused() || !textInputActive()
+                || currentInputConnection == null || arguments == null) {
+            return false;
+        }
+        CharSequence text = arguments.getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE);
+        return text != null && text.length() > 0 && currentInputConnection.commitText(text, 1);
     }
 
     @Override
